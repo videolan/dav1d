@@ -1286,49 +1286,70 @@ endjumptable
 gen_grain_44 uv_420
 gen_grain_44 uv_422
 
-.macro gather_interleaved dst1, dst2, src1, src2, off
-        umov            w14, \src1[0+\off]
-        umov            w15, \src2[8+\off]
-        umov            w16, \src1[2+\off]
-        add             x14, x14, x3
-        umov            w17, \src2[10+\off]
-        add             x15, x15, x3
-        ld1             {\dst1}[0+\off],  [x14]
-        umov            w14, \src1[4+\off]
-        add             x16, x16, x3
-        ld1             {\dst2}[8+\off],  [x15]
-        umov            w15, \src2[12+\off]
-        add             x17, x17, x3
-        ld1             {\dst1}[2+\off],  [x16]
-        umov            w16, \src1[6+\off]
-        add             x14, x14, x3
-        ld1             {\dst2}[10+\off], [x17]
-        umov            w17, \src2[14+\off]
-        add             x15, x15, x3
-        ld1             {\dst1}[4+\off],  [x14]
-        add             x16, x16, x3
-        ld1             {\dst2}[12+\off], [x15]
-        add             x17, x17, x3
-        ld1             {\dst1}[6+\off],  [x16]
-        ld1             {\dst2}[14+\off], [x17]
-.endm
-
-.macro gather dst1, dst2, src1, src2
-        gather_interleaved \dst1, \dst2, \src1, \src2, 0
-        gather_interleaved \dst2, \dst1, \src2, \src1, 0
-        gather_interleaved \dst1, \dst2, \src1, \src2, 1
-        gather_interleaved \dst2, \dst1, \src2, \src1, 1
+// Gather 8 bytes using 8-bit indices:
+// - Interleave the completion of the previous gather with the current
+//   gather, rotating t2-t4 between consecutive invocations.
+.macro gather8b prev_dst, dst, src, index, lut, tx, t1, t2, t3, t4
+    .ifnb \prev_dst
+        orr             w(\t1), w(\t4), w(\t1), lsl #8
+    .endif
+    .ifeq \index
+        fmov            w(\t4), s(\src)
+    .else
+        umov            w(\t4), \src\().s[\index]
+    .endif
+    .ifnb \prev_dst
+        orr             w(\t3), w(\t2), w(\t3), lsl #8
+    .endif
+        ubfx            \t2, \t4, #0,  #8
+    .ifnb \prev_dst
+        orr             w(\t3), w(\t1), w(\t3), lsl #16
+    .endif
+        ubfx            \t1, \t4, #8,  #8
+    .ifnb \prev_dst
+        orr             \tx, \tx, \t3, lsl #32
+    .endif
+        ldrb            w(\t2), [\t2, \lut]
+        ubfx            \t3, \t4, #16, #8
+        ldrb            w(\t1), [\t1, \lut]
+        ubfx            \t4, \t4, #24, #8
+        ldrb            w(\t3), [\t3, \lut]
+        ldrb            w(\t4), [\t4, \lut]
+    .ifnb \prev_dst
+        fmov            d(\prev_dst), \tx
+    .endif
+        orr             w(\t1), w(\t2), w(\t1), lsl #8
+        umov            w(\t2), \src\().s[\index + 1]
+        orr             w(\t4), w(\t3), w(\t4), lsl #8
+        ubfx            \t3, \t2, #0,  #8
+        orr             w(\tx), w(\t1), w(\t4), lsl #16
+        ubfx            \t1, \t2, #8,  #8
+        ldrb            w(\t3), [\t3, \lut]
+        ubfx            \t4, \t2, #16, #8
+        ldrb            w(\t1), [\t1, \lut]
+        ubfx            \t2, \t2, #24, #8
+        ldrb            w(\t4), [\t4, \lut]
+        ldrb            w(\t2), [\t2, \lut]
+    .ifnb \dst
+        orr             w(\t1), w(\t3), w(\t1), lsl #8
+        orr             w(\t2), w(\t4), w(\t2), lsl #8
+        orr             w(\t2), w(\t1), w(\t2), lsl #16
+        orr             \tx, \tx, \t2, lsl #32
+        fmov            d(\dst), \tx
+    .endif
 .endm
 
 function gather32_neon
-        gather          v4.b, v5.b, v0.b, v1.b
+        gather8b        ,   ,   v0, 0, x3, x13, x15, x14, x16, x17
+        gather8b        v2, ,   v0, 2, x3, x13, x15, x17, x14, x16
+        gather8b        v3, ,   v1, 0, x3, x13, x15, x16, x17, x14
+        gather8b        v4, v5, v1, 2, x3, x13, x15, x14, x16, x17
         ret
 endfunc
 
 function gather16_neon
-        gather_interleaved v4.b, v5.b, v0.b, v0.b, 0
-        gather_interleaved v4.b, v5.b, v0.b, v0.b, 1
-        ins             v4.d[1], v5.d[1]
+        gather8b        ,   ,   v0, 0, x3, x13, x15, x14, x16, x17
+        gather8b        v4, v5, v0, 2, x3, x13, x15, x17, x14, x16
         ret
 endfunc
 
@@ -1505,10 +1526,10 @@ L(loop_\ox\oy):
         sxtl2           v19.8h,  v19.16b
 .endif
 
-        uxtl            v2.8h,   v4.8b   // scaling
-        uxtl2           v3.8h,   v4.16b
-        uxtl            v4.8h,   v5.8b
-        uxtl2           v5.8h,   v5.16b
+        uxtl            v2.8h,   v2.8b   // scaling
+        uxtl            v3.8h,   v3.8b
+        uxtl            v4.8h,   v4.8b
+        uxtl            v5.8h,   v5.8b
 
         mul             v16.8h,  v16.8h,  v2.8h   // scaling * grain
         mul             v17.8h,  v17.8h,  v3.8h
@@ -1792,10 +1813,10 @@ L(fguv_loop_sx0_csfl\csfl\()_\ox\oy):
         sxtl2           v19.8h,  v19.16b
 .endif
 
-        uxtl            v2.8h,   v4.8b   // scaling
-        uxtl2           v3.8h,   v4.16b
-        uxtl            v4.8h,   v5.8b
-        uxtl2           v5.8h,   v5.16b
+        uxtl            v2.8h,   v2.8b   // scaling
+        uxtl            v3.8h,   v3.8b
+        uxtl            v4.8h,   v4.8b
+        uxtl            v5.8h,   v5.8b
 
         mul             v16.8h,  v16.8h,  v2.8h   // scaling * grain
         mul             v17.8h,  v17.8h,  v3.8h
@@ -1951,7 +1972,7 @@ L(fguv_loop_sx1_csfl\csfl\()_\ox\oy):
 .endif
 
         uxtl            v2.8h,   v4.8b   // scaling
-        uxtl2           v3.8h,   v4.16b
+        uxtl            v3.8h,   v5.8b
 
         mul             v16.8h,  v16.8h,  v2.8h   // scaling * grain
         mul             v17.8h,  v17.8h,  v3.8h
