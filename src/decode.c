@@ -341,36 +341,66 @@ static inline int findoddzero(const uint8_t *buf, int len) {
     return 0;
 }
 
-// Resolve a decoded rank (color_idx) to a palette entry, given the ordered
-// priority candidates p[0..prio_count-1] and the bitmask of values already
-// used by those candidates. Ranks below prio_count select a priority
-// candidate directly; higher ranks select the (rank - prio_count)th value
-// (counting from 0) that is not present in mask, in ascending order.
-static inline int resolve_pal_color(const int color_idx, const uint8_t *const p,
-                                    const int prio_count, unsigned mask)
+// Returns the color order for the given neighbors, see dav1d_pal_idx_lut
+static inline unsigned pal_color_order(const int t, const int l, const int tl)
 {
-    if (color_idx < prio_count)
-        return p[color_idx];
-    unsigned rank = color_idx - prio_count + (mask & 1);
-    rank += ((mask >> 1) & 1) & (rank > 0);
-    // Unset-bit positions minus their ranks, packed in 2-bit fields.
-    // Mask bits 0 and 1 are cleared and compensated in rank.
-    // At most three priority colors keep each offset within 0..3.
-    static const uint8_t free_offsets2[] = {
-        0x00, 0x00, 0x50, 0x15, 0x40, 0x15, 0xa0, 0x0a, 0x00, 0x15, 0x90, 0x0a,
-        0x80, 0x0a, 0xf0, 0x03, 0x00, 0x14, 0x50, 0x0a, 0x40, 0x0a, 0xe0, 0x03,
-        0x00, 0x0a, 0xd0, 0x03, 0xc0, 0x03, 0x00, 0x00, 0x00, 0x10, 0x50, 0x09,
-        0x40, 0x09, 0xa0, 0x03, 0x00, 0x09, 0x90, 0x03, 0x80, 0x03, 0x00, 0x00,
-        0x00, 0x08, 0x50, 0x03, 0x40, 0x03, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x05, 0x40, 0x05, 0xa0, 0x02,
-        0x00, 0x05, 0x90, 0x02, 0x80, 0x02, 0x00, 0x00, 0x00, 0x04, 0x50, 0x02,
-        0x40, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x50, 0x01, 0x40, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    };
-    const unsigned byte_idx = 2 * (mask >> 2) + (rank >> 2);
-    assert(byte_idx < sizeof(free_offsets2));
-    return rank + ((free_offsets2[byte_idx] >> (2 * (rank & 3))) & 3);
+    const uint8_t *const e =
+        &dav1d_pal_idx_lut[64 + (dav1d_pal_idx_lut[t * 8 + l] * 8 + tl) * 3];
+#if ENDIANNESS_BIG
+    return e[0] | e[1] << 8 | e[2] << 16;
+#else
+    uint32_t order;
+    memcpy(&order, e, sizeof(order)); // top byte unused
+    return order;
+#endif
+}
+
+static inline void pal_decode_pixel(uint8_t *const pal_px,
+                                    MsacContext *const msac,
+                                    uint16_t *const cdf, const int pal_sz,
+                                    const unsigned order)
+{
+    unsigned (*const symbol_adapt)(MsacContext *, uint16_t *, size_t) =
+        pal_sz <= 4 ? dav1d_msac_decode_symbol_adapt4 : dav1d_msac_decode_symbol_adapt8;
+    const int color_idx = symbol_adapt(msac, cdf, pal_sz - 1);
+    *pal_px = (order >> (3 * color_idx)) & 7;
+}
+
+// Decodes the palette indices of a block, except for the top-left one
+static void pal_idx_decode(uint8_t *const pal_tmp,
+                           MsacContext *const msac,
+                           uint16_t (*const cdf)[8], const int pal_sz,
+                           const int w, const int h,
+                           const ptrdiff_t stride)
+{
+    for (int i = 1; i < w + h - 1; i++) {
+        // top/left-to-bottom/right diagonals ("wave-front")
+        int j = imin(i, w - 1);
+        const int last = imax(0, i - h + 1);
+        uint8_t *pal_px = pal_tmp + j + (i - j) * stride;
+        if (i == j) { // top edge
+            const int l = pal_px[-1];
+            pal_decode_pixel(pal_px, msac, cdf[0], pal_sz,
+                             pal_color_order(l, l, l));
+            j--, pal_px += stride - 1;
+        }
+        for (const int end = imax(last, 1); j >= end; j--, pal_px += stride - 1) {
+            const int l = pal_px[-1], tp = pal_px[-stride];
+            const int tl = pal_px[-(stride + 1)];
+            // 1: all colors distinct
+            // 2: tl == tp || tl == l
+            // 3: tp == l && l != tl
+            // 4: all colors equal
+            const int ctx = 1 + 2 * (tp == l) + (tl == tp || tl == l);
+            pal_decode_pixel(pal_px, msac, cdf[ctx], pal_sz,
+                             pal_color_order(tp, l, tl));
+        }
+        if (!last) { // left edge
+            const int tp = pal_px[-stride];
+            pal_decode_pixel(pal_px, msac, cdf[0], pal_sz,
+                             pal_color_order(tp, tp, tp));
+        }
+    }
 }
 
 static void read_pal_indices(Dav1dTaskContext *const t,
@@ -419,60 +449,9 @@ static void read_pal_indices(Dav1dTaskContext *const t,
                 pal_tmp[(i - j) * stride + j] = bit ^ p0;
             }
         }
-        t->c->pal_dsp.pal_idx_finish(pal_idx, pal_tmp, bw4 * 4, bh4 * 4,
-                                     w4 * 4, h4 * 4);
-        return;
-    }
-
-    unsigned (*const symbol_adapt)(MsacContext *, uint16_t *, size_t) =
-        pal_sz <= 4 ? dav1d_msac_decode_symbol_adapt4 : dav1d_msac_decode_symbol_adapt8;
-
-    for (int i = 1; i < 4 * (w4 + h4) - 1; i++) {
-        // top/left-to-bottom/right diagonals ("wave-front")
-        const int first = imin(i, w4 * 4 - 1);
-        const int last = imax(0, i - h4 * 4 + 1);
-        int have_top = i > first;
-        const uint8_t *pal_row = pal_tmp + first + (i - first) * stride;
-        for (int j = first; j >= last; have_top = 1, j--, pal_row += stride - 1) {
-            const int have_left = j > 0;
-            uint8_t p[3];
-            unsigned mask;
-            int ctx, prio_count;
-            if (!have_left) {
-                ctx = 0; prio_count = 1;
-                p[0] = pal_row[-stride];
-                mask = 1u << p[0];
-            } else if (!have_top) {
-                ctx = 0; prio_count = 1;
-                p[0] = pal_row[-1];
-                mask = 1u << p[0];
-            } else {
-                const int l = pal_row[-1], tp = pal_row[-stride];
-                const int tl = pal_row[-(stride + 1)];
-                const int same_t_l = tp == l;
-                const int same_t_tl = tp == tl;
-                const int same_l_tl = l == tl;
-                if (same_t_l & same_t_tl) {
-                    ctx = 4; prio_count = 1;
-                    p[0] = tp; mask = 1u << tp;
-                } else if (same_t_l) {
-                    ctx = 3; prio_count = 2;
-                    p[0] = tp; p[1] = tl;
-                    mask = (1u << tp) | (1u << tl);
-                } else if (same_t_tl | same_l_tl) {
-                    ctx = 2; prio_count = 2;
-                    p[0] = tl; p[1] = same_t_tl ? l : tp;
-                    mask = (1u << tl) | (1u << p[1]);
-                } else {
-                    ctx = 1; prio_count = 3;
-                    p[0] = imin(tp, l); p[1] = imax(tp, l); p[2] = tl;
-                    mask = (1u << tp) | (1u << l) | (1u << tl);
-                }
-            }
-            const int color_idx = symbol_adapt(&ts->msac, color_map_cdf[ctx], pal_sz - 1);
-            pal_tmp[(i - j) * stride + j] =
-                resolve_pal_color(color_idx, p, prio_count, mask);
-        }
+    } else {
+        pal_idx_decode(pal_tmp, &ts->msac, color_map_cdf, pal_sz, w4 * 4, h4 * 4,
+                       stride);
     }
 
     t->c->pal_dsp.pal_idx_finish(pal_idx, pal_tmp, bw4 * 4, bh4 * 4,
