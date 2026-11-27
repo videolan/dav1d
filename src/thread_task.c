@@ -97,27 +97,8 @@ static inline void reset_task_cur_async(struct TaskThreadData *const ttd,
     }
 }
 
-static void insert_tasks_between(Dav1dFrameContext *const f,
-                                 Dav1dTask *const first, Dav1dTask *const last,
-                                 Dav1dTask *const a, Dav1dTask *const b,
-                                 const int cond_signal)
-{
-    struct TaskThreadData *const ttd = f->task_thread.ttd;
+static void insert_task(Dav1dFrameContext *const f, Dav1dTask *const t) {
     if (atomic_load_explicit(f->c->flush, memory_order_relaxed)) return;
-    assert(!a || a->next == b);
-    if (!a) f->task_thread.task_head = first;
-    else a->next = first;
-    if (!b) f->task_thread.task_tail = last;
-    last->next = b;
-    reset_task_cur(f->c, ttd, first->frame_idx);
-    if (cond_signal && !atomic_fetch_or_explicit(&ttd->cond_signaled, 1, memory_order_relaxed))
-        pthread_cond_signal(&ttd->cond);
-}
-
-static void insert_tasks(Dav1dFrameContext *const f,
-                         Dav1dTask *const first, Dav1dTask *const last,
-                         const int cond_signal)
-{
     // insert task back into task queue
     Dav1dTask *t_ptr, *prev_t = NULL;
     for (t_ptr = f->task_thread.task_head;
@@ -125,54 +106,37 @@ static void insert_tasks(Dav1dFrameContext *const f,
     {
         // entropy coding precedes other steps
         if (t_ptr->type == DAV1D_TASK_TYPE_TILE_ENTROPY) {
-            if (first->type > DAV1D_TASK_TYPE_TILE_ENTROPY) continue;
+            if (t->type > DAV1D_TASK_TYPE_TILE_ENTROPY) continue;
             // both are entropy
-            if (first->sby > t_ptr->sby) continue;
-            if (first->sby < t_ptr->sby) {
-                insert_tasks_between(f, first, last, prev_t, t_ptr, cond_signal);
-                return;
-            }
+            if (t->sby > t_ptr->sby) continue;
+            if (t->sby < t_ptr->sby) break;
             // same sby
         } else {
-            if (first->type == DAV1D_TASK_TYPE_TILE_ENTROPY) {
-                insert_tasks_between(f, first, last, prev_t, t_ptr, cond_signal);
-                return;
-            }
-            if (first->sby > t_ptr->sby) continue;
-            if (first->sby < t_ptr->sby) {
-                insert_tasks_between(f, first, last, prev_t, t_ptr, cond_signal);
-                return;
-            }
+            if (t->type == DAV1D_TASK_TYPE_TILE_ENTROPY) break;
+            if (t->sby > t_ptr->sby) continue;
+            if (t->sby < t_ptr->sby) break;
             // same sby
-            if (first->type > t_ptr->type) continue;
-            if (first->type < t_ptr->type) {
-                insert_tasks_between(f, first, last, prev_t, t_ptr, cond_signal);
-                return;
-            }
+            if (t->type > t_ptr->type) continue;
+            if (t->type < t_ptr->type) break;
             // same task type
         }
 
         // sort by tile-id
-        assert(first->type == DAV1D_TASK_TYPE_TILE_RECONSTRUCTION ||
-               first->type == DAV1D_TASK_TYPE_TILE_ENTROPY);
-        assert(first->type == t_ptr->type);
-        assert(t_ptr->sby == first->sby);
-        const int p = first->type == DAV1D_TASK_TYPE_TILE_ENTROPY;
-        const int t_tile_idx = (int) (first - f->task_thread.tile_tasks[p]);
+        assert(t->type == DAV1D_TASK_TYPE_TILE_RECONSTRUCTION ||
+               t->type == DAV1D_TASK_TYPE_TILE_ENTROPY);
+        assert(t->type == t_ptr->type);
+        assert(t_ptr->sby == t->sby);
+        const int p = t->type == DAV1D_TASK_TYPE_TILE_ENTROPY;
+        const int t_tile_idx = (int) (t - f->task_thread.tile_tasks[p]);
         const int p_tile_idx = (int) (t_ptr - f->task_thread.tile_tasks[p]);
         assert(t_tile_idx != p_tile_idx);
-        if (t_tile_idx > p_tile_idx) continue;
-        insert_tasks_between(f, first, last, prev_t, t_ptr, cond_signal);
-        return;
+        if (t_tile_idx < p_tile_idx) break;
     }
-    // append at the end
-    insert_tasks_between(f, first, last, prev_t, NULL, cond_signal);
-}
-
-static inline void insert_task(Dav1dFrameContext *const f,
-                               Dav1dTask *const t, const int cond_signal)
-{
-    insert_tasks(f, t, t, cond_signal);
+    if (prev_t) prev_t->next = t;
+    else f->task_thread.task_head = t;
+    if (!t_ptr) f->task_thread.task_tail = t;
+    t->next = t_ptr;
+    reset_task_cur(f->c, f->task_thread.ttd, t->frame_idx);
 }
 
 static inline void add_pending(Dav1dFrameContext *const f,
@@ -194,7 +158,7 @@ static inline int merge_pending_frame(Dav1dFrameContext *const f) {
                                                           memory_order_acquire);
     while (t) {
         Dav1dTask *const tmp = t->next;
-        insert_task(f, t, 0);
+        insert_task(f, t);
         t = tmp;
     }
     return 1;
@@ -338,7 +302,10 @@ void dav1d_task_frame_init(Dav1dFrameContext *const f) {
     t->frame_idx = (int)(f - c->fc);
     t->sby = 0;
     t->recon_progress = t->deblock_progress = 0;
-    insert_task(f, t, 1);
+    insert_task(f, t);
+    struct TaskThreadData *const ttd = f->task_thread.ttd;
+    if (!atomic_fetch_or_explicit(&ttd->cond_signaled, 1, memory_order_relaxed))
+        pthread_cond_signal(&ttd->cond);
 }
 
 void dav1d_task_delayed_fg(Dav1dContext *const c, Dav1dPicture *const out,
@@ -743,7 +710,7 @@ void *dav1d_worker_task(void *data) {
                 if (next_t->sby == start)
                     f->frame_thread.next_tile_row[p] = ntr;
                 next_t->recon_progress = next_t->sby + 1;
-                insert_task(f, next_t, 0);
+                insert_task(f, next_t);
             }
             goto found;
         }
