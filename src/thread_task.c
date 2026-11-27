@@ -317,7 +317,6 @@ int dav1d_task_create_tile_sbrow(Dav1dFrameContext *const f, const int pass,
         prev_t->next = pf_t;
         prev_t = pf_t;
     }
-    prev_t->next = NULL;
 
     f->task_thread.done[pass & 1] = 0;
 
