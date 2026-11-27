@@ -2016,7 +2016,7 @@ void bytefn(dav1d_filter_sbrow_deblock_rows)(Dav1dFrameContext *const f, const i
     {
         bytefn(dav1d_loopfilter_sbrow_rows)(f, p, mask, sby);
     }
-    if (f->seq_hdr->cdef || f->lf.restore_planes) {
+    if (f->lf.cdef_planes || f->lf.restore_planes) {
         // Store loop filtered pixels required by CDEF / LR
         bytefn(dav1d_copy_lpf)(f, p, sby);
     }
@@ -2024,7 +2024,6 @@ void bytefn(dav1d_filter_sbrow_deblock_rows)(Dav1dFrameContext *const f, const i
 
 void bytefn(dav1d_filter_sbrow_cdef)(Dav1dTaskContext *const tc, const int sby) {
     const Dav1dFrameContext *const f = tc->f;
-    if (!(f->c->inloop_filters & DAV1D_INLOOPFILTER_CDEF)) return;
     const int sbsz = f->sb_step;
     const int y = sby * sbsz * 4;
     const int ss_ver = f->cur.p.layout == DAV1D_PIXEL_LAYOUT_I420;
@@ -2100,7 +2099,7 @@ void bytefn(dav1d_filter_sbrow_lr)(Dav1dFrameContext *const f, const int sby) {
 void bytefn(dav1d_filter_sbrow)(Dav1dFrameContext *const f, const int sby) {
     bytefn(dav1d_filter_sbrow_deblock_cols)(f, sby);
     bytefn(dav1d_filter_sbrow_deblock_rows)(f, sby);
-    if (f->seq_hdr->cdef)
+    if (f->lf.cdef_planes)
         bytefn(dav1d_filter_sbrow_cdef)(f->c->tc, sby);
     if (f->frame_hdr->width[0] != f->frame_hdr->width[1])
         bytefn(dav1d_filter_sbrow_resize)(f, sby);

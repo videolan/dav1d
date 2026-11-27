@@ -118,8 +118,9 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
 
     // TODO Also check block level restore type to reduce copying.
     const int restore_planes = f->lf.restore_planes;
+    const int cdef_planes = f->lf.cdef_planes;
 
-    if (f->seq_hdr->cdef || restore_planes & LR_RESTORE_Y) {
+    if ((cdef_planes & 1) || (restore_planes & LR_RESTORE_Y)) {
         const int h = f->cur.p.h;
         const int w = f->bw << 2;
         const int row_h = imin((sby + 1) << (6 + f->seq_hdr->sb128), h - 1);
@@ -128,14 +129,14 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
             backup_lpf(f, dst[0], lr_stride[0],
                        src[0] - offset * PXSTRIDE(src_stride[0]), src_stride[0],
                        0, f->seq_hdr->sb128, y_stripe, row_h, w, h, 0, 1);
-        if (have_tt && resize) {
+        if (have_tt && resize && (cdef_planes & 1)) {
             const ptrdiff_t cdef_off_y = sby * 4 * PXSTRIDE(src_stride[0]);
             backup_lpf(f, f->lf.cdef_lpf_line[0] + cdef_off_y, src_stride[0],
                        src[0] - offset * PXSTRIDE(src_stride[0]), src_stride[0],
                        0, f->seq_hdr->sb128, y_stripe, row_h, w, h, 0, 0);
         }
     }
-    if ((f->seq_hdr->cdef || restore_planes & (LR_RESTORE_U | LR_RESTORE_V)) &&
+    if (((cdef_planes & 2) || (restore_planes & (LR_RESTORE_U | LR_RESTORE_V))) &&
         f->cur.p.layout != DAV1D_PIXEL_LAYOUT_I400)
     {
         const int ss_ver = f->sr_cur.p.p.layout == DAV1D_PIXEL_LAYOUT_I420;
@@ -146,25 +147,25 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
         const int offset_uv = offset >> ss_ver;
         const int y_stripe = (sby << ((6 - ss_ver) + f->seq_hdr->sb128)) - offset_uv;
         const ptrdiff_t cdef_off_uv = sby * 4 * PXSTRIDE(src_stride[1]);
-        if (f->seq_hdr->cdef || restore_planes & LR_RESTORE_U) {
+        if ((cdef_planes & 2) || (restore_planes & LR_RESTORE_U)) {
             if (restore_planes & LR_RESTORE_U || !resize)
                 backup_lpf(f, dst[1], lr_stride[1],
                            src[1] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 1);
-            if (have_tt && resize)
+            if (have_tt && resize && (cdef_planes & 2))
                 backup_lpf(f, f->lf.cdef_lpf_line[1] + cdef_off_uv, src_stride[1],
                            src[1] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 0);
         }
-        if (f->seq_hdr->cdef || restore_planes & LR_RESTORE_V) {
+        if ((cdef_planes & 2) || (restore_planes & LR_RESTORE_V)) {
             if (restore_planes & LR_RESTORE_V || !resize)
                 backup_lpf(f, dst[2], lr_stride[1],
                            src[2] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 1);
-            if (have_tt && resize)
+            if (have_tt && resize && (cdef_planes & 2))
                 backup_lpf(f, f->lf.cdef_lpf_line[2] + cdef_off_uv, src_stride[1],
                            src[2] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,

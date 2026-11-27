@@ -317,6 +317,7 @@ struct Dav1dFrameContext {
         int start_of_tile_row_sz;
         int need_cdef_lpf_copy;
         pixel *p[3], *sr_p[3];
+        int cdef_planes; // bit 0: Y, bit 1: UV (matches enum Backup2x8Flags)
         int restore_planes; // enum LrRestorePlanes
     } lf;
 

@@ -212,7 +212,7 @@ static int create_filter_sbrow(Dav1dFrameContext *const f,
 {
     const int has_deblock = f->frame_hdr->loopfilter.level_y[0] ||
                             f->frame_hdr->loopfilter.level_y[1];
-    const int has_cdef = f->seq_hdr->cdef;
+    const int has_cdef = f->lf.cdef_planes;
     const int has_resize = f->frame_hdr->width[0] != f->frame_hdr->width[1];
     const int has_lr = f->lf.restore_planes;
 
@@ -882,7 +882,7 @@ void *dav1d_worker_task(void *data) {
                                       error ? TILE_ERROR : sby + 1, memory_order_release);
                 reset_task_cur_async(ttd, t->frame_idx, c->n_fc);
                 signal_if_ready(c, ttd);
-            } else if (f->seq_hdr->cdef || f->lf.restore_planes) {
+            } else if (f->lf.cdef_planes || f->lf.restore_planes) {
                 atomic_fetch_or_explicit(&f->frame_thread.copy_lpf_progress[sby >> 5],
                                          1U << (sby & 31), memory_order_release);
                 // CDEF needs the top buffer to be saved by lr_copy_lpf of the
@@ -902,7 +902,7 @@ void *dav1d_worker_task(void *data) {
             }
             // fall-through
         case DAV1D_TASK_TYPE_CDEF:
-            if (f->seq_hdr->cdef &&
+            if (f->lf.cdef_planes &&
                 !atomic_load_explicit(&f->task_thread.error, memory_order_relaxed))
             {
                 f->bd_fn.filter_sbrow_cdef(tc, sby);

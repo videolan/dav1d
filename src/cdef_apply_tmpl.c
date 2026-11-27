@@ -40,15 +40,19 @@ enum Backup2x8Flags {
 
 static void backup2lines(pixel *const dst[3], /*const*/ pixel *const src[3],
                          const ptrdiff_t stride[2],
-                         const enum Dav1dPixelLayout layout)
+                         const enum Dav1dPixelLayout layout,
+                         const enum Backup2x8Flags flag)
 {
-    const ptrdiff_t y_stride = PXSTRIDE(stride[0]);
-    if (y_stride < 0)
-        pixel_copy(dst[0] + y_stride, src[0] + 7 * y_stride, -2 * y_stride);
-    else
-        pixel_copy(dst[0], src[0] + 6 * y_stride, 2 * y_stride);
+    if (flag & BACKUP_2X8_Y) {
+        const ptrdiff_t y_stride = PXSTRIDE(stride[0]);
+        if (y_stride < 0)
+            pixel_copy(dst[0] + y_stride, src[0] + 7 * y_stride, -2 * y_stride);
+        else
+            pixel_copy(dst[0], src[0] + 6 * y_stride, 2 * y_stride);
+    }
 
-    if (layout != DAV1D_PIXEL_LAYOUT_I400) {
+    if (flag & BACKUP_2X8_UV) {
+        assert(layout != DAV1D_PIXEL_LAYOUT_I400);
         const ptrdiff_t uv_stride = PXSTRIDE(stride[1]);
         if (uv_stride < 0) {
             const int uv_off = layout == DAV1D_PIXEL_LAYOUT_I420 ? 3 : 7;
@@ -76,8 +80,9 @@ static void backup2x8(pixel dst[3][8][2],
             pixel_copy(dst[0][y], &src0[y_off], 2);
     }
 
-    if (layout == DAV1D_PIXEL_LAYOUT_I400 || !(flag & BACKUP_2X8_UV))
+    if (!(flag & BACKUP_2X8_UV))
         return;
+    assert(layout != DAV1D_PIXEL_LAYOUT_I400);
 
     const int ss_ver = layout == DAV1D_PIXEL_LAYOUT_I420;
     const int ss_hor = layout != DAV1D_PIXEL_LAYOUT_I444;
@@ -119,6 +124,9 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
     static const uint8_t uv_dirs[2][8] = { { 0, 1, 2, 3, 4, 5, 6, 7 },
                                            { 7, 0, 2, 4, 5, 6, 6, 6 } };
     const uint8_t *uv_dir = uv_dirs[layout == DAV1D_PIXEL_LAYOUT_I422];
+    assert(f->lf.cdef_planes);
+    assert(BACKUP_2X8_Y == 1 && BACKUP_2X8_UV == 2);
+    const enum Backup2x8Flags frame_backup_flag = f->lf.cdef_planes;
     const int have_tt = f->c->n_tc > 1;
     const int sb128 = f->seq_hdr->sb128;
     const int resize = f->frame_hdr->width[0] != f->frame_hdr->width[1];
@@ -139,7 +147,7 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
                 f->lf.cdef_line[!tf][1] + have_tt * sby * 8 * uv_stride,
                 f->lf.cdef_line[!tf][2] + have_tt * sby * 8 * uv_stride
             };
-            backup2lines(cdef_top_bak, ptrs, f->cur.stride, layout);
+            backup2lines(cdef_top_bak, ptrs, f->cur.stride, layout, frame_backup_flag);
         }
 
         ALIGN_STK_16(pixel, lr_bak, 2 /* idx */, [3 /* plane */][8 /* y */][2 /* x */]);

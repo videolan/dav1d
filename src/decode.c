@@ -3076,6 +3076,14 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
         }
         f->lf.lr_mask_sz = lr_mask_sz;
     }
+    int cdef_planes = 0;
+    if (c->inloop_filters & DAV1D_INLOOPFILTER_CDEF) {
+        for (int i = 0; i < (1 << f->frame_hdr->cdef.n_bits); i++) {
+            cdef_planes |= (!!f->frame_hdr->cdef.y_strength[i]) |
+                           ((!!f->frame_hdr->cdef.uv_strength[i]) << 1);
+        }
+    }
+    f->lf.cdef_planes = cdef_planes;
     f->lf.restore_planes =
         ((f->frame_hdr->restoration.type[0] != DAV1D_RESTORATION_NONE) << 0) +
         ((f->frame_hdr->restoration.type[1] != DAV1D_RESTORATION_NONE) << 1) +
