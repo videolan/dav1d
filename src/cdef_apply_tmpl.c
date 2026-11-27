@@ -230,32 +230,25 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
                     dir = dsp->cdef.dir(bptrs[0], f->cur.stride[0],
                                         &variance HIGHBD_CALL_SUFFIX);
 
-                if (y_pri_lvl) {
-                    const int adj_y_pri_lvl = adjust_strength(y_pri_lvl, variance);
+                if (y_lvl) {
+                    const int adj_y_pri_lvl = y_pri_lvl ? adjust_strength(y_pri_lvl, variance) : 0;
                     if (adj_y_pri_lvl || y_sec_lvl)
                         dsp->cdef.fb[0](bptrs[0], f->cur.stride[0], lr_bak[bit][0],
                                         top_base[0] + x_y, bot_base[0] + x_y,
                                         adj_y_pri_lvl, y_sec_lvl,
-                                        dir, damping, b_edges HIGHBD_CALL_SUFFIX);
-                } else if (y_sec_lvl)
-                    dsp->cdef.fb[0](bptrs[0], f->cur.stride[0], lr_bak[bit][0],
-                                    top_base[0] + x_y, bot_base[0] + x_y,
-                                    0, y_sec_lvl, 0, damping,
-                                    b_edges HIGHBD_CALL_SUFFIX);
-
-                if (!uv_lvl) goto skip_uv;
-                assert(layout != DAV1D_PIXEL_LAYOUT_I400);
-
-                const int uvdir = uv_pri_lvl ? uv_dir[dir] : 0;
-                for (int pl = 1; pl <= 2; pl++) {
-                    dsp->cdef.fb[uv_idx](bptrs[pl], f->cur.stride[1],
-                                         lr_bak[bit][pl],
-                                         top_base[pl] + x_uv, bot_base[pl] + x_uv,
-                                         uv_pri_lvl, uv_sec_lvl, uvdir,
-                                         damping - 1, b_edges HIGHBD_CALL_SUFFIX);
+                                        y_pri_lvl ? dir : 0, damping,
+                                        b_edges HIGHBD_CALL_SUFFIX);
+                }
+                if (uv_lvl) {
+                    assert(layout != DAV1D_PIXEL_LAYOUT_I400);
+                    const int uvdir = uv_pri_lvl ? uv_dir[dir] : 0;
+                    for (int pl = 1; pl <= 2; pl++)
+                        dsp->cdef.fb[uv_idx](bptrs[pl], f->cur.stride[1], lr_bak[bit][pl],
+                                             top_base[pl] + x_uv, bot_base[pl] + x_uv,
+                                             uv_pri_lvl, uv_sec_lvl, uvdir,
+                                             damping - 1, b_edges HIGHBD_CALL_SUFFIX);
                 }
 
-            skip_uv:
                 bit ^= 1;
             }
         }
