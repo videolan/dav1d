@@ -172,30 +172,20 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
         }
 
         ALIGN_STK_16(pixel, lr_bak, 2 /* idx */, [3 /* plane */][8 /* y */][2 /* x */]);
-        pixel *iptrs[3] = { ptrs[0], ptrs[1], ptrs[2] };
-        edges &= ~CDEF_HAVE_LEFT;
-        edges |= CDEF_HAVE_RIGHT;
         enum Backup2x8Flags prev_flag = 0;
-        for (int sbx = 0; sbx < sb64w; sbx++, edges |= CDEF_HAVE_LEFT) {
+        for (int sbx = 0; sbx < sb64w; sbx++) {
             const int sb128x = sbx >> 1;
             const int sb64_idx = ((by & sbsz) >> 3) + (sbx & 1);
             const int cdef_idx = lflvl[sb128x].cdef_idx[sb64_idx];
-            if (cdef_idx == -1 ||
-                (!f->frame_hdr->cdef.y_strength[cdef_idx] &&
-                 !f->frame_hdr->cdef.uv_strength[cdef_idx]))
-            {
+            unsigned row_mask = lflvl[sb128x].noskip_mask[by_idx][sbx & 1];
+            const int y_lvl = cdef_idx == -1 ? 0 : f->frame_hdr->cdef.y_strength[cdef_idx];
+            const int uv_lvl = cdef_idx == -1 ? 0 : f->frame_hdr->cdef.uv_strength[cdef_idx];
+            if (!row_mask || !(y_lvl | uv_lvl)) {
                 prev_flag = 0;
-                goto next_sb;
+                continue;
             }
 
-            // Create a complete 32-bit mask for the sb row ahead of time.
-            const uint16_t (*noskip_row)[2] = &lflvl[sb128x].noskip_mask[by_idx];
-            const unsigned noskip_mask = (unsigned) noskip_row[0][1] << 16 |
-                                                    noskip_row[0][0];
-
-            const int y_lvl = f->frame_hdr->cdef.y_strength[cdef_idx];
-            const int uv_lvl = f->frame_hdr->cdef.uv_strength[cdef_idx];
-            const enum Backup2x8Flags flag = !!y_lvl + (!!uv_lvl << 1);
+            const enum Backup2x8Flags flag = (!!y_lvl) | ((!!uv_lvl) << 1);
 
             const int y_pri_lvl = (y_lvl >> 2) << bitdepth_min_8;
             int y_sec_lvl = y_lvl & 3;
@@ -207,29 +197,31 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
             uv_sec_lvl += uv_sec_lvl == 3;
             uv_sec_lvl <<= bitdepth_min_8;
 
-            pixel *bptrs[3] = { iptrs[0], iptrs[1], iptrs[2] };
-            for (int bx = sbx * sbsz; bx < imin((sbx + 1) * sbsz, f->bw);
-                 bx += 2, edges |= CDEF_HAVE_LEFT)
-            {
-                if (bx + 2 >= f->bw) edges &= ~CDEF_HAVE_RIGHT;
+            const int bx_base = sbx * sbsz, bx_limit = imin(sbsz, f->bw - bx_base);
+            while (row_mask) {
+                const int bx_off = ctz(row_mask) & ~1;
+                row_mask &= ~(3U << bx_off);
+                if (bx_off >= bx_limit) break;
 
-                // check if this 8x8 block had any coded coefficients; if not,
-                // go to the next block
-                const uint32_t bx_mask = 3U << (bx & 30);
-                if (!(noskip_mask & bx_mask)) {
-                    prev_flag = 0;
-                    goto next_b;
-                }
+                const int bx = bx_base + bx_off;
+                const int have_right = bx + 2 < f->bw;
+                const enum CdefEdgeFlags b_edges = edges |
+                    (bx > 0 ? CDEF_HAVE_LEFT : 0) | (have_right ? CDEF_HAVE_RIGHT : 0);
+
+                const ptrdiff_t x_y = (ptrdiff_t) bx * 4, x_uv = x_y >> ss_hor;
+                pixel *const bptrs[3] = { ptrs[0] + x_y, ptrs[1] + x_uv, ptrs[2] + x_uv };
+
                 const enum Backup2x8Flags do_left = (prev_flag ^ flag) & flag;
-                prev_flag = flag;
-                if (do_left && edges & CDEF_HAVE_LEFT) {
-                    // we didn't backup the prefilter data because it wasn't
-                    // there, so do it here instead
+                if (do_left && bx > 0)
                     backup2x8(lr_bak[bit], bptrs, f->cur.stride, 0, layout, do_left);
-                }
-                if (edges & CDEF_HAVE_RIGHT) {
-                    // backup pre-filter data for next iteration
+                if (have_right &&
+                    (bx_off < 14 ? ((row_mask >> (bx_off + 2)) & 3)
+                                 : (lflvl[(sbx + 1) >> 1].noskip_mask[by_idx][(sbx + 1) & 1] & 3)))
+                {
                     backup2x8(lr_bak[!bit], bptrs, f->cur.stride, 8, layout, flag);
+                    prev_flag = flag;
+                } else {
+                    prev_flag = 0;
                 }
 
                 int dir;
@@ -238,19 +230,18 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
                     dir = dsp->cdef.dir(bptrs[0], f->cur.stride[0],
                                         &variance HIGHBD_CALL_SUFFIX);
 
-                const ptrdiff_t x_y = (ptrdiff_t) bx * 4, x_uv = x_y >> ss_hor;
                 if (y_pri_lvl) {
                     const int adj_y_pri_lvl = adjust_strength(y_pri_lvl, variance);
                     if (adj_y_pri_lvl || y_sec_lvl)
                         dsp->cdef.fb[0](bptrs[0], f->cur.stride[0], lr_bak[bit][0],
                                         top_base[0] + x_y, bot_base[0] + x_y,
                                         adj_y_pri_lvl, y_sec_lvl,
-                                        dir, damping, edges HIGHBD_CALL_SUFFIX);
+                                        dir, damping, b_edges HIGHBD_CALL_SUFFIX);
                 } else if (y_sec_lvl)
                     dsp->cdef.fb[0](bptrs[0], f->cur.stride[0], lr_bak[bit][0],
                                     top_base[0] + x_y, bot_base[0] + x_y,
                                     0, y_sec_lvl, 0, damping,
-                                    edges HIGHBD_CALL_SUFFIX);
+                                    b_edges HIGHBD_CALL_SUFFIX);
 
                 if (!uv_lvl) goto skip_uv;
                 assert(layout != DAV1D_PIXEL_LAYOUT_I400);
@@ -261,22 +252,12 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
                                          lr_bak[bit][pl],
                                          top_base[pl] + x_uv, bot_base[pl] + x_uv,
                                          uv_pri_lvl, uv_sec_lvl, uvdir,
-                                         damping - 1, edges HIGHBD_CALL_SUFFIX);
+                                         damping - 1, b_edges HIGHBD_CALL_SUFFIX);
                 }
 
             skip_uv:
                 bit ^= 1;
-
-            next_b:
-                bptrs[0] += 8;
-                bptrs[1] += 8 >> ss_hor;
-                bptrs[2] += 8 >> ss_hor;
             }
-
-        next_sb:
-            iptrs[0] += sbsz * 4;
-            iptrs[1] += sbsz * 4 >> ss_hor;
-            iptrs[2] += sbsz * 4 >> ss_hor;
         }
 
         ptrs[0] += 8 * y_stride;
