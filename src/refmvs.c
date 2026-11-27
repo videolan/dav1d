@@ -345,25 +345,19 @@ void dav1d_refmvs_find(const refmvs_tile *const rt,
     const uint8_t *const b_dim = dav1d_block_dimensions[bs];
     const int bw4 = b_dim[0], w4 = imin(imin(bw4, 16), rt->tile_col.end - bx4);
     const int bh4 = b_dim[1], h4 = imin(imin(bh4, 16), rt->tile_row.end - by4);
-    mv gmv[2], tgmv[2];
+    mv tgmv[2] = { { .n = 0 }, { .n = 0 } };
+    mv gmv[2] = { { .n = INVALID_MV }, { .n = INVALID_MV } };
 
     *cnt = 0;
     assert(ref.ref[0] >=  0 && ref.ref[0] <= 7 &&
            ref.ref[1] >= -1 && ref.ref[1] <= 7);
-    if (ref.ref[0] > 0) {
-        tgmv[0] = get_gmv_2d(&rf->frm_hdr->gmv[ref.ref[0] - 1],
-                             bx4, by4, bw4, bh4, rf->frm_hdr);
-        gmv[0] = rf->frm_hdr->gmv[ref.ref[0] - 1].type > DAV1D_WM_TYPE_TRANSLATION ?
-                 tgmv[0] : (mv) { .n = INVALID_MV };
-    } else {
-        tgmv[0] = (mv) { .n = 0 };
-        gmv[0] = (mv) { .n = INVALID_MV };
-    }
-    if (ref.ref[1] > 0) {
-        tgmv[1] = get_gmv_2d(&rf->frm_hdr->gmv[ref.ref[1] - 1],
-                             bx4, by4, bw4, bh4, rf->frm_hdr);
-        gmv[1] = rf->frm_hdr->gmv[ref.ref[1] - 1].type > DAV1D_WM_TYPE_TRANSLATION ?
-                 tgmv[1] : (mv) { .n = INVALID_MV };
+    for (int i = 0; i < 2; i++) {
+        if (ref.ref[i] <= 0) continue;
+        const Dav1dWarpedMotionParams *const wmp = &rf->frm_hdr->gmv[ref.ref[i] - 1];
+        if (wmp->type != DAV1D_WM_TYPE_IDENTITY) {
+            tgmv[i] = get_gmv_2d(wmp, bx4, by4, bw4, bh4, rf->frm_hdr);
+            if (wmp->type > DAV1D_WM_TYPE_TRANSLATION) gmv[i] = tgmv[i];
+        }
     }
 
     // top
