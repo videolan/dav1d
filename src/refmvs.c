@@ -45,13 +45,12 @@ static void add_spatial_candidate(refmvs_candidate *const mvstack, int *const cn
                                   int *const have_newmv_match,
                                   int *const have_refmv_match)
 {
-    if (b->mv.mv[0].n == INVALID_MV) return; // intra block, no intrabc
-
     if (ref.ref[1] == -1) {
         for (int n = 0; n < 2; n++) {
             if (b->ref.ref[n] == ref.ref[0]) {
                 const mv cand_mv = ((b->mf & 1) && gmv[0].n != INVALID_MV) ?
                                    gmv[0] : b->mv.mv[n];
+                if (cand_mv.n == INVALID_MV) return;
 
                 *have_refmv_match = 1;
                 *have_newmv_match |= b->mf >> 1;
@@ -72,6 +71,7 @@ static void add_spatial_candidate(refmvs_candidate *const mvstack, int *const cn
             }
         }
     } else if (b->ref.pair == ref.pair) {
+        assert(b->mv.mv[0].n != INVALID_MV && b->mv.mv[1].n != INVALID_MV);
         const refmvs_mvpair cand_mv = { .mv = {
             [0] = ((b->mf & 1) && gmv[0].n != INVALID_MV) ? gmv[0] : b->mv.mv[0],
             [1] = ((b->mf & 1) && gmv[1].n != INVALID_MV) ? gmv[1] : b->mv.mv[1],
