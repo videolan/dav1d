@@ -727,11 +727,12 @@ void *dav1d_worker_task(void *data) {
         }
         t = find_task(c, ttd, &f, &prev_t); // run decoding tasks last
         if (t) {
-            if (t->type > DAV1D_TASK_TYPE_INIT_CDF && t->recon_progress &&
-                t->type != DAV1D_TASK_TYPE_TILE_ENTROPY &&
-                t->type != DAV1D_TASK_TYPE_TILE_RECONSTRUCTION &&
-                t->sby + 1 < f->sbh)
-            {
+            if (t->recon_progress && t->sby + 1 < f->sbh) {
+                assert(t->type == DAV1D_TASK_TYPE_ENTROPY_PROGRESS ||
+                       t->type == DAV1D_TASK_TYPE_DEBLOCK_COLS ||
+                       t->type == DAV1D_TASK_TYPE_DEBLOCK_ROWS ||
+                       t->type == DAV1D_TASK_TYPE_SUPER_RESOLUTION ||
+                       t->type == DAV1D_TASK_TYPE_RECONSTRUCTION_PROGRESS);
                 // add sby+1 to list to replace this one
                 const int p = t->type == DAV1D_TASK_TYPE_ENTROPY_PROGRESS;
                 Dav1dTask *next_t = &t[1];
