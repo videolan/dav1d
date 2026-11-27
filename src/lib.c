@@ -558,8 +558,7 @@ void dav1d_flush(Dav1dContext *const c) {
             }
         }
         for (unsigned i = 0; i < c->n_fc; i++) {
-            c->fc[i].task_thread.task_head = NULL;
-            c->fc[i].task_thread.task_tail = NULL;
+            c->fc[i].task_thread.taskq = NULL;
             c->fc[i].task_thread.task_cur_prev = NULL;
             atomic_init(&c->fc[i].task_thread.pending_tasks, 0);
         }
