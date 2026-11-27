@@ -334,6 +334,19 @@ static void add_single_extended_candidate(refmvs_candidate mvstack[8], int *cons
  * their respective position in the current frame.
  */
 
+static inline void sort_mvstack(refmvs_candidate *const mvstack, const int start, const int end)
+{
+    for (int i = start + 1; i < end; i++) {
+        if (mvstack[i].weight <= mvstack[i - 1].weight) continue;
+        const refmvs_candidate tmp = mvstack[i];
+        int j = i;
+        do {
+            mvstack[j] = mvstack[j - 1];
+        } while (--j > start && tmp.weight > mvstack[j - 1].weight);
+        mvstack[j] = tmp;
+    }
+}
+
 void dav1d_refmvs_find(const refmvs_tile *const rt,
                        refmvs_candidate mvstack[8], int *const cnt,
                        int *const ctx,
@@ -509,30 +522,8 @@ void dav1d_refmvs_find(const refmvs_tile *const rt,
     }
 
     // sorting (nearest, then "secondary")
-    int len = nearest_cnt;
-    while (len) {
-        int last = 0;
-        for (int n = 1; n < len; n++) {
-            if (mvstack[n - 1].weight < mvstack[n].weight) {
-#define EXCHANGE(a, b) do { refmvs_candidate tmp = a; a = b; b = tmp; } while (0)
-                EXCHANGE(mvstack[n - 1], mvstack[n]);
-                last = n;
-            }
-        }
-        len = last;
-    }
-    len = *cnt;
-    while (len > nearest_cnt) {
-        int last = nearest_cnt;
-        for (int n = nearest_cnt + 1; n < len; n++) {
-            if (mvstack[n - 1].weight < mvstack[n].weight) {
-                EXCHANGE(mvstack[n - 1], mvstack[n]);
-#undef EXCHANGE
-                last = n;
-            }
-        }
-        len = last;
-    }
+    sort_mvstack(mvstack, 0, nearest_cnt);
+    sort_mvstack(mvstack, nearest_cnt, *cnt);
 
     if (ref.ref[1] > 0) {
         if (*cnt < 2) {
