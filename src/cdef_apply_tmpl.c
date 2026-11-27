@@ -150,6 +150,27 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
             backup2lines(cdef_top_bak, ptrs, f->cur.stride, layout, frame_backup_flag);
         }
 
+        const pixel *top_base[3], *bot_base[3];
+        pixel *const *const lpf = resize ? f->lf.cdef_lpf_line : f->lf.lr_lpf_line;
+        if (have_tt && sbrow_start && by == by_start) {
+            const int line = resize ? (sby - 1) * 4 : sby * (4 << sb128) - 4;
+            for (int pl = 0; pl < 3; pl++)
+                top_base[pl] = &lpf[pl][line * (pl ? uv_stride : y_stride)];
+        } else {
+            top_base[0] = &f->lf.cdef_line[tf][0][have_tt * sby * 4 * y_stride];
+            top_base[1] = &f->lf.cdef_line[tf][1][have_tt * sby * 8 * uv_stride];
+            top_base[2] = &f->lf.cdef_line[tf][2][have_tt * sby * 8 * uv_stride];
+        }
+        if (have_tt && !sbrow_start && by + 2 >= by_end) {
+            const int line = resize ? sby * 4 + 2 : sby * (4 << sb128) + 4 * sb128 + 2;
+            for (int pl = 0; pl < 3; pl++)
+                bot_base[pl] = &lpf[pl][line * (pl ? uv_stride : y_stride)];
+        } else {
+            bot_base[0] = ptrs[0] + 8 * y_stride;
+            bot_base[1] = ptrs[1] + (8 >> ss_ver) * uv_stride;
+            bot_base[2] = ptrs[2] + (8 >> ss_ver) * uv_stride;
+        }
+
         ALIGN_STK_16(pixel, lr_bak, 2 /* idx */, [3 /* plane */][8 /* y */][2 /* x */]);
         pixel *iptrs[3] = { ptrs[0], ptrs[1], ptrs[2] };
         edges &= ~CDEF_HAVE_LEFT;
@@ -217,44 +238,18 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
                     dir = dsp->cdef.dir(bptrs[0], f->cur.stride[0],
                                         &variance HIGHBD_CALL_SUFFIX);
 
-                const pixel *top, *bot;
-                ptrdiff_t offset;
-
-                if (!have_tt) goto st_y;
-                if (sbrow_start && by == by_start) {
-                    if (resize) {
-                        offset = (sby - 1) * 4 * y_stride + bx * 4;
-                        top = &f->lf.cdef_lpf_line[0][offset];
-                    } else {
-                        offset = (sby * (4 << sb128) - 4) * y_stride + bx * 4;
-                        top = &f->lf.lr_lpf_line[0][offset];
-                    }
-                    bot = bptrs[0] + 8 * y_stride;
-                } else if (!sbrow_start && by + 2 >= by_end) {
-                    top = &f->lf.cdef_line[tf][0][sby * 4 * y_stride + bx * 4];
-                    if (resize) {
-                        offset = (sby * 4 + 2) * y_stride + bx * 4;
-                        bot = &f->lf.cdef_lpf_line[0][offset];
-                    } else {
-                        const int line = sby * (4 << sb128) + 4 * sb128 + 2;
-                        offset = line * y_stride + bx * 4;
-                        bot = &f->lf.lr_lpf_line[0][offset];
-                    }
-                } else {
-            st_y:;
-                    offset = sby * 4 * y_stride;
-                    top = &f->lf.cdef_line[tf][0][have_tt * offset + bx * 4];
-                    bot = bptrs[0] + 8 * y_stride;
-                }
+                const ptrdiff_t x_y = (ptrdiff_t) bx * 4, x_uv = x_y >> ss_hor;
                 if (y_pri_lvl) {
                     const int adj_y_pri_lvl = adjust_strength(y_pri_lvl, variance);
                     if (adj_y_pri_lvl || y_sec_lvl)
                         dsp->cdef.fb[0](bptrs[0], f->cur.stride[0], lr_bak[bit][0],
-                                        top, bot, adj_y_pri_lvl, y_sec_lvl,
+                                        top_base[0] + x_y, bot_base[0] + x_y,
+                                        adj_y_pri_lvl, y_sec_lvl,
                                         dir, damping, edges HIGHBD_CALL_SUFFIX);
                 } else if (y_sec_lvl)
                     dsp->cdef.fb[0](bptrs[0], f->cur.stride[0], lr_bak[bit][0],
-                                    top, bot, 0, y_sec_lvl, 0, damping,
+                                    top_base[0] + x_y, bot_base[0] + x_y,
+                                    0, y_sec_lvl, 0, damping,
                                     edges HIGHBD_CALL_SUFFIX);
 
                 if (!uv_lvl) goto skip_uv;
@@ -262,37 +257,9 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
 
                 const int uvdir = uv_pri_lvl ? uv_dir[dir] : 0;
                 for (int pl = 1; pl <= 2; pl++) {
-                    if (!have_tt) goto st_uv;
-                    if (sbrow_start && by == by_start) {
-                        if (resize) {
-                            offset = (sby - 1) * 4 * uv_stride + (bx * 4 >> ss_hor);
-                            top = &f->lf.cdef_lpf_line[pl][offset];
-                        } else {
-                            const int line = sby * (4 << sb128) - 4;
-                            offset = line * uv_stride + (bx * 4 >> ss_hor);
-                            top = &f->lf.lr_lpf_line[pl][offset];
-                        }
-                        bot = bptrs[pl] + (8 >> ss_ver) * uv_stride;
-                    } else if (!sbrow_start && by + 2 >= by_end) {
-                        const ptrdiff_t top_offset = sby * 8 * uv_stride +
-                                                     (bx * 4 >> ss_hor);
-                        top = &f->lf.cdef_line[tf][pl][top_offset];
-                        if (resize) {
-                            offset = (sby * 4 + 2) * uv_stride + (bx * 4 >> ss_hor);
-                            bot = &f->lf.cdef_lpf_line[pl][offset];
-                        } else {
-                            const int line = sby * (4 << sb128) + 4 * sb128 + 2;
-                            offset = line * uv_stride + (bx * 4 >> ss_hor);
-                            bot = &f->lf.lr_lpf_line[pl][offset];
-                        }
-                    } else {
-                st_uv:;
-                        const ptrdiff_t offset = sby * 8 * uv_stride;
-                        top = &f->lf.cdef_line[tf][pl][have_tt * offset + (bx * 4 >> ss_hor)];
-                        bot = bptrs[pl] + (8 >> ss_ver) * uv_stride;
-                    }
                     dsp->cdef.fb[uv_idx](bptrs[pl], f->cur.stride[1],
-                                         lr_bak[bit][pl], top, bot,
+                                         lr_bak[bit][pl],
+                                         top_base[pl] + x_uv, bot_base[pl] + x_uv,
                                          uv_pri_lvl, uv_sec_lvl, uvdir,
                                          damping - 1, edges HIGHBD_CALL_SUFFIX);
                 }
@@ -312,9 +279,9 @@ void bytefn(dav1d_cdef_brow)(Dav1dTaskContext *const tc,
             iptrs[2] += sbsz * 4 >> ss_hor;
         }
 
-        ptrs[0] += 8 * PXSTRIDE(f->cur.stride[0]);
-        ptrs[1] += 8 * PXSTRIDE(f->cur.stride[1]) >> ss_ver;
-        ptrs[2] += 8 * PXSTRIDE(f->cur.stride[1]) >> ss_ver;
+        ptrs[0] += 8 * y_stride;
+        ptrs[1] += (8 >> ss_ver) * uv_stride;
+        ptrs[2] += (8 >> ss_ver) * uv_stride;
         tc->top_pre_cdef_toggle ^= 1;
     }
 }
