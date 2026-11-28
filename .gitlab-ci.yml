@@ -59,6 +59,13 @@ stages:
         - docker
         - amd64
 
+.msvc-amd64-common:
+    image: restricted-registry.videolan.org/dav1d-msvc-wine:20261128013742
+    stage: build
+    tags:
+        - docker
+        - amd64
+
 
 style-check:
     extends: .debian-amd64-common
@@ -825,6 +832,46 @@ test-debian-loongarch64:
                             --cross-file package/crossfiles/loongarch64-linux.meson
         - ninja -C build
         - cd build && time meson test -v --timeout-multiplier 10
+
+test-msvc:
+    extends:
+        - .msvc-amd64-common
+        - .test-common
+    needs: []
+    script:
+        - export PATH=$MSVC/bin/$ARCH:$PATH
+        - meson setup build --buildtype release
+                            -Dtestdata_tests=true
+                            -Dlogging=false
+                            -Dtrim_dsp=false
+                            --werror
+                            --cross-file /opt/crossfiles/$ARCH-msvc.meson
+        - ninja -C build
+        # For arm64, this only tests building - execution is skipped.
+        - cd build && time meson test -v
+    parallel:
+      matrix:
+        - ARCH: [ "x86", "x64", "arm64" ]
+
+test-clang-cl:
+    extends:
+        - .msvc-amd64-common
+        - .test-common
+    needs: []
+    script:
+        - BIN=$MSVC/bin/$ARCH . $MSVC/msvcenv-native.sh
+        - meson setup build --buildtype release
+                            -Dtestdata_tests=true
+                            -Dlogging=false
+                            -Dtrim_dsp=false
+                            --werror
+                            --cross-file /opt/crossfiles/$ARCH-clang-cl.meson
+        - ninja -C build
+        # For arm64, this only tests building - execution is skipped.
+        - cd build && time meson test -v
+    parallel:
+      matrix:
+        - ARCH: [ "x86", "x64", "arm64" ]
 
 .test-argon-script: &test-argon-script
         - meson setup build --buildtype release
