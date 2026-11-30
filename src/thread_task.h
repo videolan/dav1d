@@ -35,6 +35,10 @@
 #define FRAME_ERROR (UINT_MAX - 1)
 #define TILE_ERROR (INT_MAX - 1)
 
+static inline void dav1d_task_advance_first_seq(Dav1dContext *const c) {
+    c->task_thread.first_seq = (c->task_thread.first_seq + 1) & 0x7fffffff;
+}
+
 // these functions assume the task scheduling lock is already taken
 int dav1d_task_create_tile_sbrow(Dav1dFrameContext *f, int pass, int cond_signal);
 void dav1d_task_frame_init(Dav1dFrameContext *f);

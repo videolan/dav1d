@@ -134,10 +134,13 @@ struct Dav1dContext {
         pthread_mutex_t lock;
         pthread_cond_t cond;
         atomic_uint first;
+        unsigned first_seq; // 31-bit decode order sequence number of the first frame
         unsigned cur;
         // This is used for delayed reset of the task cur pointer when
         // such operation is needed but the thread doesn't enter a critical
         // section (typically when executing the next sbrow task locklessly).
+        // It holds the sequence number of the oldest frame pending a reset,
+        // or UINT_MAX if there's none.
         // See src/thread_task.c:reset_task_cur().
         atomic_uint reset_task_cur;
         atomic_int cond_signaled;
@@ -338,6 +341,7 @@ struct Dav1dFrameContext {
         // [head;cur-1] when picking one for execution.
         struct Dav1dTask *task_cur_prev;
         atomic_uintptr_t pending_tasks; // async task insertion
+        unsigned seq; // decode order sequence number, see first_seq
     } task_thread;
 
     // threading (refer to tc[] for per-thread things)

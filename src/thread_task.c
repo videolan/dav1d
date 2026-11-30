@@ -32,6 +32,14 @@
 #include "src/thread_task.h"
 #include "src/fg_apply.h"
 
+// Delayed resets identify frames by a 31-bit decode order sequence number,
+// UINT_MAX meaning none. seq_dist(a, b) counts how many frames a comes after
+// b: frames in flight are only a few apart, so 2^30 or more means that a is
+// older.
+static inline unsigned seq_dist(const unsigned a, const unsigned b) {
+    return (a - b) & 0x7fffffff;
+}
+
 // This function resets the cur pointer to the first frame theoretically
 // executable after a task completed (ie. each time we update some progress or
 // insert some tasks in the queue).
@@ -49,11 +57,15 @@ static inline int reset_task_cur(const Dav1dContext *const c,
                                  unsigned frame_idx)
 {
     const unsigned first = atomic_load_explicit(&ttd->first, memory_order_relaxed);
-    unsigned reset_frame_idx = atomic_exchange_explicit(&ttd->reset_task_cur, UINT_MAX,
+    const unsigned reset_seq = atomic_exchange_explicit(&ttd->reset_task_cur, UINT_MAX,
                                                         memory_order_acquire);
-    if (reset_frame_idx < first) {
-        if (frame_idx == UINT_MAX) return 0;
-        reset_frame_idx = UINT_MAX;
+    unsigned reset_frame_idx = UINT_MAX;
+    if (reset_seq != UINT_MAX) {
+        // If that frame is done by now, dropping its reset would also drop
+        // the resets of newer frames it replaced, so reset from first instead.
+        const unsigned rel = seq_dist(reset_seq, ttd->first_seq);
+        reset_frame_idx = first + (rel < 0x40000000U ? rel : 0);
+        assert(reset_frame_idx - first < c->n_fc);
     }
     if (!ttd->cur && c->fc[first].task_thread.task_cur_prev == NULL)
         return 0;
@@ -81,19 +93,16 @@ cur_found:
 }
 
 static inline void reset_task_cur_async(struct TaskThreadData *const ttd,
-                                        unsigned frame_idx, unsigned n_frames)
+                                        const Dav1dFrameContext *const f)
 {
-    const unsigned first = atomic_load_explicit(&ttd->first, memory_order_relaxed);
-    if (frame_idx < first) frame_idx += n_frames;
-    unsigned last_idx = frame_idx;
-    do {
-        frame_idx = last_idx;
-        last_idx = atomic_exchange_explicit(&ttd->reset_task_cur, frame_idx, memory_order_release);
-    } while (last_idx < frame_idx);
-    if (frame_idx == first && atomic_load_explicit(&ttd->first, memory_order_relaxed) != first) {
-        unsigned expected = frame_idx;
-        atomic_compare_exchange_strong_explicit(&ttd->reset_task_cur, &expected, UINT_MAX,
-                                                memory_order_relaxed, memory_order_relaxed);
+    unsigned seq = f->task_thread.seq;
+    for (;;) {
+        const unsigned last_seq =
+            atomic_exchange_explicit(&ttd->reset_task_cur, seq, memory_order_release);
+        if (last_seq == UINT_MAX || seq_dist(last_seq, seq) < 0x40000000U)
+            break;
+        // an older frame was pending a reset, put it back
+        seq = last_seq;
     }
 }
 
@@ -292,9 +301,14 @@ int dav1d_task_create_tile_sbrow(Dav1dFrameContext *const f, const int pass,
 
 void dav1d_task_frame_init(Dav1dFrameContext *const f) {
     const Dav1dContext *const c = f->c;
+    struct TaskThreadData *const ttd = f->task_thread.ttd;
 
     atomic_store_explicit(&f->task_thread.init_done, 0, memory_order_relaxed);
     f->task_thread.task_cur_prev = NULL;
+    const unsigned first = atomic_load_explicit(&ttd->first, memory_order_relaxed);
+    const unsigned idx = (unsigned)(f - c->fc);
+    f->task_thread.seq = (ttd->first_seq +
+                          (idx >= first ? idx - first : idx + c->n_fc - first)) & 0x7fffffff;
     // schedule init task, which will schedule the remaining tasks
     Dav1dTask *const t = &f->task_thread.init_task;
     t->type = DAV1D_TASK_TYPE_INIT;
@@ -302,7 +316,6 @@ void dav1d_task_frame_init(Dav1dFrameContext *const f) {
     t->sby = 0;
     t->recon_progress = t->deblock_progress = 0;
     insert_task(f, t);
-    struct TaskThreadData *const ttd = f->task_thread.ttd;
     if (!atomic_fetch_or_explicit(&ttd->cond_signaled, 1, memory_order_relaxed))
         pthread_cond_signal(&ttd->cond);
 }
@@ -803,7 +816,7 @@ void *dav1d_worker_task(void *data) {
                 t->deps_skip = 0;
                 atomic_store_explicit(&ts->progress[p], progress, memory_order_release);
                 if (p && !check_tile(t, f, uses_2pass)) {
-                    reset_task_cur_async(ttd, t->frame_idx, c->n_fc);
+                    reset_task_cur_async(ttd, f);
                     signal_if_ready(c, ttd);
                     goto found_unlocked;
                 }
@@ -847,7 +860,7 @@ void *dav1d_worker_task(void *data) {
                 error = atomic_load_explicit(&f->task_thread.error, memory_order_relaxed);
                 atomic_store_explicit(&f->frame_thread.deblock_progress,
                                       error ? TILE_ERROR : sby + 1, memory_order_release);
-                reset_task_cur_async(ttd, t->frame_idx, c->n_fc);
+                reset_task_cur_async(ttd, f);
                 signal_if_ready(c, ttd);
             } else if (f->lf.cdef_planes || f->lf.restore_planes) {
                 atomic_fetch_or_explicit(&f->frame_thread.copy_lpf_progress[sby >> 5],
