@@ -1350,7 +1350,9 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         c->tile[c->n_tile_data].data.sz = (size_t)(gb.ptr_end - gb.ptr);
         // ensure tile groups are in order and sane, see 6.10.1
         if (c->tile[c->n_tile_data].start > c->tile[c->n_tile_data].end ||
-            c->tile[c->n_tile_data].start != c->n_tiles)
+            c->tile[c->n_tile_data].start != c->n_tiles ||
+            c->tile[c->n_tile_data].end >= c->frame_hdr->tiling.cols *
+                                           c->frame_hdr->tiling.rows)
         {
             for (int i = 0; i <= c->n_tile_data; i++)
                 dav1d_data_unref_internal(&c->tile[i].data);
