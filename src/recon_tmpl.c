@@ -964,16 +964,19 @@ static int mc(Dav1dTaskContext *const t,
             w = f->bw * 4 >> ss_hor;
             h = f->bh * 4 >> ss_ver;
         }
-        if (dx < !!mx * 3 || dy < !!my * 3 ||
-            dx + bw4 * h_mul + !!mx * 4 > w ||
-            dy + bh4 * v_mul + !!my * 4 > h)
+        const int pre = filter_2d == FILTER_2D_BILINEAR ? 0 : 3;
+        const int post = pre + 1;
+        if (dx < !!mx * pre || dy < !!my * pre ||
+            dx + bw4 * h_mul + !!mx * post > w ||
+            dy + bh4 * v_mul + !!my * post > h)
         {
             pixel *const emu_edge_buf = bitfn(t->scratch.emu_edge);
-            f->dsp->mc.emu_edge(bw4 * h_mul + !!mx * 7, bh4 * v_mul + !!my * 7,
-                                w, h, dx - !!mx * 3, dy - !!my * 3,
+            f->dsp->mc.emu_edge(bw4 * h_mul + !!mx * (pre + post),
+                                bh4 * v_mul + !!my * (pre + post),
+                                w, h, dx - !!mx * pre, dy - !!my * pre,
                                 emu_edge_buf, 192 * sizeof(pixel),
                                 refp->p.data[pl], ref_stride);
-            ref = &emu_edge_buf[192 * !!my * 3 + !!mx * 3];
+            ref = &emu_edge_buf[192 * !!my * pre + !!mx * pre];
             ref_stride = 192 * sizeof(pixel);
         } else {
             ref = ((pixel *) refp->p.data[pl]) + PXSTRIDE(ref_stride) * dy + dx;
