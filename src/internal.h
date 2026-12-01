@@ -206,7 +206,6 @@ struct Dav1dContext {
 };
 
 struct Dav1dTask {
-    unsigned frame_idx;         // frame thread id
     enum TaskType type;         // task work
     int sby;                    // sbrow
 
