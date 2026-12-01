@@ -2823,7 +2823,7 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
             }
         }
         dav1d_free_aligned(f->ts);
-        f->ts = dav1d_alloc_aligned(ALLOC_TILE, sizeof(*f->ts) * n_ts, 32);
+        f->ts = dav1d_alloc_aligned(ALLOC_TILE, sizeof(*f->ts) * n_ts, 64);
         if (!f->ts) {
             f->n_ts = 0;
             goto error;

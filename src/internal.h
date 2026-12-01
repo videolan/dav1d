@@ -358,15 +358,17 @@ struct Dav1dTileState {
 
     // in sby units, TILE_ERROR after a decoding error
     atomic_int progress[2 /* 0: reconstruction, 1: entropy */];
-    struct {
-        uint8_t *pal_idx;
-        int16_t *cbi;
-        coef *cf;
-    } frame_thread[2 /* 0: reconstruction, 1: entropy */];
 
     // in fullpel units, [0] = Y, [1] = UV, used for progress requirements
     // each entry is one tile-sbrow; middle index is refidx
     int (*lowest_pixel)[7][2];
+
+    // one cache line per pass to avoid false sharing
+    struct {
+        ALIGN(uint8_t *pal_idx, 64);
+        int16_t *cbi;
+        coef *cf;
+    } frame_thread[2 /* 0: reconstruction, 1: entropy */];
 
     uint16_t dqmem[DAV1D_MAX_SEGMENTS][3 /* plane */][2 /* dc/ac */];
     const uint16_t (*dq)[3][2];
