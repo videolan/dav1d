@@ -339,27 +339,23 @@ static int output_picture_ready(Dav1dContext *const c, const int drain) {
 
 static int drain_picture(Dav1dContext *const c, Dav1dPicture *const out) {
     unsigned drain_count = 0;
-    int drained = 0;
     do {
-        const unsigned next = c->frame_thread.next;
-        Dav1dFrameContext *const f = &c->fc[next];
         pthread_mutex_lock(&c->task_thread.lock);
+        const unsigned first = c->task_thread.first;
+        Dav1dFrameContext *const f = &c->fc[first];
         while (f->n_tile_data > 0)
             pthread_cond_wait(&f->task_thread.cond,
                               &f->task_thread.ttd->lock);
         Dav1dThreadPicture *const out_delayed =
-            &c->frame_thread.out_delayed[next];
-        if (out_delayed->p.data[0] ||
-            atomic_load_explicit(&f->task_thread.error, memory_order_relaxed))
+            &c->frame_thread.out_delayed[first];
+        if (!out_delayed->p.data[0] &&
+            !atomic_load_explicit(&f->task_thread.error, memory_order_relaxed))
         {
-            dav1d_task_advance_first(c);
-            drained = 1;
-        } else if (drained) {
             pthread_mutex_unlock(&c->task_thread.lock);
             break;
         }
-        if (++c->frame_thread.next == c->n_fc)
-            c->frame_thread.next = 0;
+        atomic_store_explicit(&f->task_thread.error, 0, memory_order_relaxed);
+        dav1d_task_advance_first(c);
         pthread_mutex_unlock(&c->task_thread.lock);
         const int error = f->task_thread.retval;
         if (error) {
