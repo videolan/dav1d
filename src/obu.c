@@ -1601,13 +1601,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                 if (out_delayed->p.data[0] ||
                     atomic_load_explicit(&f->task_thread.error, memory_order_relaxed))
                 {
-                    if (c->task_thread.first + 1U < c->n_fc)
-                        c->task_thread.first++;
-                    else
-                        c->task_thread.first = 0;
-                    dav1d_task_advance_first_seq(c);
-                    if (c->task_thread.cur && c->task_thread.cur < c->n_fc)
-                        c->task_thread.cur--;
+                    dav1d_task_advance_first(c);
                 }
                 const int error = f->task_thread.retval;
                 if (error) {
