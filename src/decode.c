@@ -3399,11 +3399,10 @@ int dav1d_submit_frame(Dav1dContext *const c) {
         if (out_delayed->p.data[0] ||
             atomic_load_explicit(&f->task_thread.error, memory_order_relaxed))
         {
-            unsigned first = atomic_load_explicit(&c->task_thread.first, memory_order_relaxed);
-            if (first + 1U < c->n_fc)
-                atomic_fetch_add_explicit(&c->task_thread.first, 1U, memory_order_relaxed);
+            if (c->task_thread.first + 1U < c->n_fc)
+                c->task_thread.first++;
             else
-                atomic_store_explicit(&c->task_thread.first, 0, memory_order_relaxed);
+                c->task_thread.first = 0;
             dav1d_task_advance_first_seq(c);
             if (c->task_thread.cur && c->task_thread.cur < c->n_fc)
                 c->task_thread.cur--;
