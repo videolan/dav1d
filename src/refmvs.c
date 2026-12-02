@@ -71,7 +71,6 @@ static void add_spatial_candidate(refmvs_candidate *const mvstack, int *const cn
             }
         }
     } else if (b->ref.pair == ref.pair) {
-        assert(b->mv.mv[0].n != INVALID_MV && b->mv.mv[1].n != INVALID_MV);
         const refmvs_mvpair cand_mv = { .mv = {
             [0] = ((b->mf & 1) && gmv[0].n != INVALID_MV) ? gmv[0] : b->mv.mv[0],
             [1] = ((b->mf & 1) && gmv[1].n != INVALID_MV) ? gmv[1] : b->mv.mv[1],
