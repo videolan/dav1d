@@ -118,7 +118,7 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
 
     // TODO Also check block level restore type to reduce copying.
     const int restore_planes = f->lf.restore_planes;
-    const int cdef_planes = f->lf.cdef_planes;
+    const int cdef_planes = have_tt ? f->lf.cdef_planes : 0;
 
     if ((cdef_planes & 1) || (restore_planes & LR_RESTORE_Y)) {
         const int h = f->cur.p.h;
@@ -129,7 +129,7 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
             backup_lpf(f, dst[0], lr_stride[0],
                        src[0] - offset * PXSTRIDE(src_stride[0]), src_stride[0],
                        0, f->seq_hdr->sb128, y_stripe, row_h, w, h, 0, 1);
-        if (have_tt && resize && (cdef_planes & 1)) {
+        if (resize && (cdef_planes & 1)) {
             const ptrdiff_t cdef_off_y = sby * 4 * PXSTRIDE(src_stride[0]);
             backup_lpf(f, f->lf.cdef_lpf_line[0] + cdef_off_y, src_stride[0],
                        src[0] - offset * PXSTRIDE(src_stride[0]), src_stride[0],
@@ -153,7 +153,7 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
                            src[1] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 1);
-            if (have_tt && resize && (cdef_planes & 2))
+            if (resize && (cdef_planes & 2))
                 backup_lpf(f, f->lf.cdef_lpf_line[1] + cdef_off_uv, src_stride[1],
                            src[1] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
@@ -165,7 +165,7 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
                            src[2] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 1);
-            if (have_tt && resize && (cdef_planes & 2))
+            if (resize && (cdef_planes & 2))
                 backup_lpf(f, f->lf.cdef_lpf_line[2] + cdef_off_uv, src_stride[1],
                            src[2] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
