@@ -384,9 +384,7 @@ static inline int check_tile(Dav1dTask *const t, Dav1dFrameContext *const f,
         for (int n = t->deps_skip; n < 7; n++, t->deps_skip++) {
             unsigned lowest;
             if (tp) {
-                // if temporal mv refs are disabled, we only need this
-                // for the primary ref; if segmentation is disabled, we
-                // don't even need that
+                if (!(f->frame_thread.entropy_refs & (1U << n))) continue;
                 lowest = p_b;
             } else {
                 // +8 is postfilter-induced delay

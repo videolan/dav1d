@@ -3184,6 +3184,14 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
         if (ret < 0) goto error;
     }
 
+    f->frame_thread.entropy_refs = 0;
+    if (IS_INTER_OR_SWITCH(f->frame_hdr)) {
+        for (int n = 0; n < f->rf.n_mfmvs; n++)
+            f->frame_thread.entropy_refs |= 1U << f->rf.mfmv_ref[n];
+        if (f->prev_segmap_ref)
+            f->frame_thread.entropy_refs |= 1U << f->frame_hdr->primary_ref_frame;
+    }
+
     // setup dequant tables
     init_quant_tables(f->seq_hdr, f->frame_hdr, f->frame_hdr->quant.yac, f->dq);
     if (f->frame_hdr->quant.qm)
