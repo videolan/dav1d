@@ -368,9 +368,9 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
     // fix lpf strength at tile row boundaries
     if (start_of_tile_row) {
         const BlockContext *a;
-        for (x = 0, a = &f->a[f->sb128w * (start_of_tile_row - 1)];
-             x < f->sb128w; x++, a++)
-        {
+        const int tile_row = start_of_tile_row - 1 +
+            (f->lf.mask_pass == 2) * f->frame_hdr->tiling.rows;
+        for (x = 0, a = &f->a[f->sb128w * tile_row]; x < f->sb128w; x++, a++) {
             uint16_t (*const y_vmask)[2] = lflvl[x].filter_y[1][starty4];
             const unsigned w = imin(32, f->w4 - (x << 5));
             for (unsigned mask = 1, i = 0; i < w; mask <<= 1, i++) {
