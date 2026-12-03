@@ -216,7 +216,7 @@ struct Dav1dTask {
 };
 
 struct Dav1dFrameContext {
-    Dav1dRef *seq_hdr_ref;
+    ALIGN(Dav1dRef *seq_hdr_ref, 64);
     Dav1dSequenceHeader *seq_hdr;
     Dav1dRef *frame_hdr_ref;
     Dav1dFrameHeader *frame_hdr;
