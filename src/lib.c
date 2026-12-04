@@ -474,6 +474,14 @@ int dav1d_apply_grain(Dav1dContext *const c, Dav1dPicture *const out,
     int res = dav1d_picture_alloc_copy(c, out, in->p.w, in);
     if (res < 0) goto error;
 
+    if (out->stride[0] != in->stride[0] ||
+        (in->p.layout != DAV1D_PIXEL_LAYOUT_I400 && out->stride[1] != in->stride[1]))
+    {
+        dav1d_log(c, "Film grain output picture strides differ from the input\n");
+        res = DAV1D_ERR(EINVAL);
+        goto error;
+    }
+
     if (c->n_tc > 1) {
         dav1d_task_delayed_fg(c, out, in);
     } else {
