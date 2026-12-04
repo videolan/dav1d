@@ -3033,7 +3033,8 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
     const int num_lines = c->n_tc > 1 ? f->sbh * 4 << sb128 : 12;
     y_stride = f->sr_cur.p.stride[0], uv_stride = f->sr_cur.p.stride[1];
     if (y_stride * num_lines != f->lf.lr_buf_plane_sz[0] ||
-        uv_stride * num_lines * 2 != f->lf.lr_buf_plane_sz[1])
+        uv_stride * num_lines * 2 != f->lf.lr_buf_plane_sz[1] ||
+        num_lines != f->lf.lr_buf_lines)
     {
         dav1d_free_aligned(f->lf.lr_line_buf);
         // lr simd may overread the input, so slightly over-allocate the lpf buffer
@@ -3062,6 +3063,7 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
 
         f->lf.lr_buf_plane_sz[0] = (int) y_stride * num_lines;
         f->lf.lr_buf_plane_sz[1] = (int) uv_stride * num_lines * 2;
+        f->lf.lr_buf_lines = num_lines;
     }
 
     // update allocation for loopfilter masks
