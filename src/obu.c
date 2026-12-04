@@ -1584,7 +1584,6 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                 dav1d_ref_dec(&c->itut_t35_ref);
                 c->itut_t35 = NULL;
                 c->n_itut_t35 = 0;
-                c->event_flags |= dav1d_picture_get_event_flags(&c->refs[c->frame_hdr->existing_frame_idx].p);
             } else {
                 pthread_mutex_lock(&c->task_thread.lock);
                 // need to append this to the frame output queue
@@ -1616,7 +1615,6 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                         progress != FRAME_ERROR)
                     {
                         dav1d_thread_picture_ref(&c->out, out_delayed);
-                        c->event_flags |= dav1d_picture_get_event_flags(out_delayed);
                     }
                     dav1d_thread_picture_unref(out_delayed);
                 }

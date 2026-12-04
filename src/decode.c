@@ -3459,7 +3459,6 @@ int dav1d_submit_frame(Dav1dContext *const c) {
                 progress != FRAME_ERROR)
             {
                 dav1d_thread_picture_ref(&c->out, out_delayed);
-                c->event_flags |= dav1d_picture_get_event_flags(out_delayed);
             }
             dav1d_thread_picture_unref(out_delayed);
         }
@@ -3635,10 +3634,8 @@ int dav1d_submit_frame(Dav1dContext *const c) {
 
     // move f->cur into output queue
     if (c->n_fc == 1) {
-        if (f->frame_hdr->show_frame || c->output_invisible_frames) {
+        if (f->frame_hdr->show_frame || c->output_invisible_frames)
             dav1d_thread_picture_ref(&c->out, &f->sr_cur);
-            c->event_flags |= dav1d_picture_get_event_flags(&f->sr_cur);
-        }
     } else {
         dav1d_thread_picture_ref(out_delayed, &f->sr_cur);
     }

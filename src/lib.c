@@ -301,6 +301,7 @@ static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
 
     Dav1dThreadPicture *const in = (c->all_layers || !c->max_spatial_id)
                                    ? &c->out : &c->cache;
+    c->event_flags |= dav1d_picture_get_event_flags(in);
     if (!c->apply_grain || !has_grain(&in->p)) {
         dav1d_picture_move_ref(out, &in->p);
         dav1d_thread_picture_unref(in);
@@ -323,6 +324,8 @@ static int output_picture_ready(Dav1dContext *const c, const int drain) {
             if (c->max_spatial_id == c->cache.p.frame_hdr->spatial_id ||
                 c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT)
                 return 1;
+            c->out.flags |= c->cache.flags & (PICTURE_FLAG_NEW_SEQUENCE |
+                                              PICTURE_FLAG_NEW_OP_PARAMS_INFO);
             dav1d_thread_picture_unref(&c->cache);
             dav1d_thread_picture_move_ref(&c->cache, &c->out);
             return 0;
@@ -372,7 +375,6 @@ static int drain_picture(Dav1dContext *const c, Dav1dPicture *const out) {
                 progress != FRAME_ERROR)
             {
                 dav1d_thread_picture_ref(&c->out, out_delayed);
-                c->event_flags |= dav1d_picture_get_event_flags(out_delayed);
             }
             dav1d_thread_picture_unref(out_delayed);
             if (output_picture_ready(c, 0))
