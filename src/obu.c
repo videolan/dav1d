@@ -1611,9 +1611,10 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                 } else if (out_delayed->p.data[0]) {
                     const unsigned progress = atomic_load_explicit(&out_delayed->progress[1],
                                                                    memory_order_relaxed);
-                    if ((out_delayed->visible || c->output_invisible_frames) &&
-                        progress != FRAME_ERROR)
-                    {
+                    if (progress == FRAME_ERROR) {
+                        c->cached_error = DAV1D_ERR(EINVAL);
+                        dav1d_data_props_copy(&c->cached_error_props, &out_delayed->p.m);
+                    } else if (out_delayed->visible || c->output_invisible_frames) {
                         dav1d_thread_picture_ref(&c->out, out_delayed);
                     }
                     dav1d_thread_picture_unref(out_delayed);

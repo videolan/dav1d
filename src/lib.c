@@ -374,9 +374,12 @@ static int drain_picture(Dav1dContext *const c, Dav1dPicture *const out) {
             const unsigned progress =
                 atomic_load_explicit(&out_delayed->progress[1],
                                      memory_order_relaxed);
-            if ((out_delayed->visible || c->output_invisible_frames) &&
-                progress != FRAME_ERROR)
-            {
+            if (progress == FRAME_ERROR) {
+                dav1d_data_props_copy(&c->error_props, &out_delayed->p.m);
+                dav1d_thread_picture_unref(out_delayed);
+                return DAV1D_ERR(EINVAL);
+            }
+            if (out_delayed->visible || c->output_invisible_frames) {
                 dav1d_thread_picture_ref(&c->out, out_delayed);
             }
             dav1d_thread_picture_unref(out_delayed);
