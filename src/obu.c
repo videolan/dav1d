@@ -516,7 +516,7 @@ static int parse_frame_hdr(Dav1dContext *const c, GetBits *const gb) {
             goto error;
         }
         if (read_frame_size(c, gb, 0) < 0) goto error;
-        if (hdr->allow_screen_content_tools && !hdr->super_res.enabled)
+        if (hdr->allow_screen_content_tools && hdr->width[0] == hdr->width[1])
             hdr->allow_intrabc = dav1d_get_bit(gb);
     } else {
         hdr->refresh_frame_flags = hdr->frame_type == DAV1D_FRAME_TYPE_SWITCH ? 0xff :
@@ -901,7 +901,7 @@ static int parse_frame_hdr(Dav1dContext *const c, GetBits *const gb) {
 #endif
 
     // restoration
-    if ((!hdr->all_lossless || hdr->super_res.enabled) &&
+    if ((!hdr->all_lossless || hdr->width[0] != hdr->width[1]) &&
         seqhdr->restoration && !hdr->allow_intrabc)
     {
         hdr->restoration.type[0] = dav1d_get_bits(gb, 2);

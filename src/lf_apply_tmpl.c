@@ -46,8 +46,8 @@ static void backup_lpf(const Dav1dFrameContext *const f,
                        const int h, const int ss_hor, const int lr_backup)
 {
     const int cdef_backup = !lr_backup;
-    const int dst_w = f->frame_hdr->super_res.enabled ?
-                      (f->frame_hdr->width[1] + ss_hor) >> ss_hor : src_w;
+    const int resize = f->frame_hdr->width[0] != f->frame_hdr->width[1];
+    const int dst_w = resize ? (f->frame_hdr->width[1] + ss_hor) >> ss_hor : src_w;
 
     // The first stripe of the frame is shorter by 8 luma pixel rows.
     int stripe_h = ((64 << (cdef_backup & sb128)) - 8 * !row) >> ss_ver;
@@ -70,7 +70,7 @@ static void backup_lpf(const Dav1dFrameContext *const f,
         dst += 4 * PXSTRIDE(dst_stride);
     }
 
-    if (lr_backup && (f->frame_hdr->width[0] != f->frame_hdr->width[1])) {
+    if (lr_backup && resize) {
         while (row + stripe_h <= row_h) {
             const int n_lines = 4 - (row + stripe_h + 1 == h);
             f->dsp->mc.resize(dst, dst_stride, src, src_stride,

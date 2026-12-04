@@ -1585,7 +1585,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
         4 * ((t->bx >> ss_hor) + (t->by >> ss_ver) * PXSTRIDE(f->cur.stride[1]));
     if (IS_KEY_OR_INTRA(f->frame_hdr)) {
         // intrabc
-        assert(!f->frame_hdr->super_res.enabled);
+        assert(f->frame_hdr->width[0] == f->frame_hdr->width[1]);
         res = mc(t, dst, NULL, f->cur.stride[0], bw4, bh4, t->bx, t->by, 0,
                  b->mv[0], &f->sr_cur, 0 /* unused */, FILTER_2D_BILINEAR);
         if (res) return res;
