@@ -1176,6 +1176,23 @@ static void parse_tile_hdr(Dav1dContext *const c, GetBits *const gb) {
     }
 }
 
+void dav1d_reset_frame(Dav1dContext *const c) {
+    for (int n = 0; n < c->n_tile_data; n++)
+        dav1d_data_unref_internal(&c->tile[n].data);
+    c->n_tile_data = 0;
+    c->n_tiles = 0;
+    c->frame_hdr = NULL;
+    dav1d_data_props_unref_internal(&c->frame_hdr_props);
+}
+
+static void incomplete_frame(Dav1dContext *const c) {
+    dav1d_log(c, "Frame is missing tile data\n");
+    c->cached_error = DAV1D_ERR(EINVAL);
+    dav1d_data_props_copy(&c->cached_error_props,
+                          c->n_tile_data ? &c->tile[0].data.m : &c->frame_hdr_props);
+    dav1d_reset_frame(c);
+}
+
 ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
     GetBits gb;
     int res;
@@ -1242,12 +1259,11 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         // previous state. Free that state.
 
         if (!c->seq_hdr) {
-            c->frame_hdr = NULL;
             c->frame_flags |= PICTURE_FLAG_NEW_SEQUENCE;
         // see 7.5, operating_parameter_info is allowed to change in
         // sequence headers of a single sequence
         } else if (memcmp(seq_hdr, c->seq_hdr, offsetof(Dav1dSequenceHeader, operating_parameter_info))) {
-            c->frame_hdr = NULL;
+            if (c->frame_hdr) incomplete_frame(c);
             c->mastering_display = NULL;
             c->content_light = NULL;
             dav1d_ref_dec(&c->mastering_display_ref);
@@ -1277,6 +1293,11 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
     case DAV1D_OBU_FRAME:
     case DAV1D_OBU_FRAME_HDR:
         if (!c->seq_hdr) goto error;
+        if (c->frame_hdr) {
+            incomplete_frame(c);
+            return 0; // parse this OBU after the error has been returned
+        }
+        assert(!c->n_tile_data && !c->n_tiles);
         if (!c->frame_hdr_ref) {
             c->frame_hdr_ref = dav1d_ref_create_using_pool(c->frame_hdr_pool,
                                                            sizeof(Dav1dFrameHeader));
@@ -1290,21 +1311,12 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         memset(c->frame_hdr, 0, sizeof(*c->frame_hdr));
         c->frame_hdr->temporal_id = temporal_id;
         c->frame_hdr->spatial_id = spatial_id;
-        if ((res = parse_frame_hdr(c, &gb)) < 0) {
-            c->frame_hdr = NULL;
-            goto error;
-        }
-        for (int n = 0; n < c->n_tile_data; n++)
-            dav1d_data_unref_internal(&c->tile[n].data);
-        c->n_tile_data = 0;
-        c->n_tiles = 0;
+        if ((res = parse_frame_hdr(c, &gb)) < 0) goto error;
         if (type != DAV1D_OBU_FRAME) {
             // This is actually a frame header OBU so read the
             // trailing bit and check for overrun.
-            if (check_trailing_bits(&gb, c->strict_std_compliance) < 0) {
-                c->frame_hdr = NULL;
+            if (check_trailing_bits(&gb, c->strict_std_compliance) < 0)
                 goto error;
-            }
         }
 
         if (c->frame_size_limit && (int64_t)c->frame_hdr->width[1] *
@@ -1316,13 +1328,12 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
             return DAV1D_ERR(ERANGE);
         }
 
+        if (!c->frame_hdr->show_existing_frame)
+            dav1d_data_props_copy(&c->frame_hdr_props, &in->m);
         if (type != DAV1D_OBU_FRAME)
             break;
         // OBU_FRAMEs shouldn't be signaled with show_existing_frame
-        if (c->frame_hdr->show_existing_frame) {
-            c->frame_hdr = NULL;
-            goto error;
-        }
+        if (c->frame_hdr->show_existing_frame) goto error;
 
         // This is the frame header at the start of a frame OBU.
         // There's no trailing bit at the end to skip, but we do need
@@ -1343,23 +1354,17 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         parse_tile_hdr(c, &gb);
         // Align to the next byte boundary and check for overrun.
         dav1d_bytealign_get_bits(&gb);
-        if (gb.error) goto error;
-
-        dav1d_data_ref(&c->tile[c->n_tile_data].data, in);
-        c->tile[c->n_tile_data].data.data = gb.ptr;
-        c->tile[c->n_tile_data].data.sz = (size_t)(gb.ptr_end - gb.ptr);
         // ensure tile groups are in order and sane, see 6.10.1
-        if (c->tile[c->n_tile_data].start > c->tile[c->n_tile_data].end ||
+        if (gb.error || c->tile[c->n_tile_data].start > c->tile[c->n_tile_data].end ||
             c->tile[c->n_tile_data].start != c->n_tiles ||
             c->tile[c->n_tile_data].end >= c->frame_hdr->tiling.cols *
                                            c->frame_hdr->tiling.rows)
         {
-            for (int i = 0; i <= c->n_tile_data; i++)
-                dav1d_data_unref_internal(&c->tile[i].data);
-            c->n_tile_data = 0;
-            c->n_tiles = 0;
             goto error;
         }
+        dav1d_data_ref(&c->tile[c->n_tile_data].data, in);
+        c->tile[c->n_tile_data].data.data = gb.ptr;
+        c->tile[c->n_tile_data].data.sz = (size_t)(gb.ptr_end - gb.ptr);
         c->n_tiles += 1 + c->tile[c->n_tile_data].end -
                           c->tile[c->n_tile_data].start;
         c->n_tile_data++;
@@ -1550,7 +1555,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         break;
     }
 
-    if (c->seq_hdr && c->frame_hdr) {
+    if (c->frame_hdr) {
         if (c->frame_hdr->show_existing_frame) {
             if (!c->refs[c->frame_hdr->existing_frame_idx].p.p.frame_hdr) goto error;
             switch (c->refs[c->frame_hdr->existing_frame_idx].p.p.frame_hdr->frame_type) {
@@ -1673,13 +1678,10 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
             default:
                 break;
             }
-            if (!c->n_tile_data)
-                goto error;
-            if ((res = dav1d_submit_frame(c)) < 0)
+            res = dav1d_submit_frame(c);
+            dav1d_reset_frame(c);
+            if (res < 0)
                 return res;
-            assert(!c->n_tile_data);
-            c->frame_hdr = NULL;
-            c->n_tiles = 0;
         }
     }
 
@@ -1700,12 +1702,12 @@ skip:
     }
 
     dav1d_ref_dec(&c->frame_hdr_ref);
-    c->frame_hdr = NULL;
-    c->n_tiles = 0;
+    dav1d_reset_frame(c);
 
     return gb.ptr_end - gb.ptr_start;
 
 error:
+    dav1d_reset_frame(c);
     dav1d_log(c, gb.error ? "Overrun in OBU bit buffer\n" :
                             "Error parsing OBU data\n");
     return DAV1D_ERR(EINVAL);

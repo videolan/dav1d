@@ -109,6 +109,7 @@ struct Dav1dContext {
     Dav1dMemPool *frame_hdr_pool;
     Dav1dRef *frame_hdr_ref;
     Dav1dFrameHeader *frame_hdr;
+    Dav1dDataProps frame_hdr_props;
 
     Dav1dRef *content_light_ref;
     Dav1dContentLightLevel *content_light;

@@ -179,6 +179,7 @@ COLD int dav1d_open(Dav1dContext **const c_out, const Dav1dSettings *const s) {
 
     dav1d_data_props_set_defaults(&c->cached_error_props);
     dav1d_data_props_set_defaults(&c->error_props);
+    dav1d_data_props_set_defaults(&c->frame_hdr_props);
 
     if (dav1d_mem_pool_init(ALLOC_OBU_HDR, &c->seq_hdr_pool) ||
         dav1d_mem_pool_init(ALLOC_OBU_HDR, &c->frame_hdr_pool) ||
@@ -535,14 +536,9 @@ void dav1d_flush(Dav1dContext *const c) {
         dav1d_ref_dec(&c->refs[i].refmvs);
         dav1d_cdf_thread_unref(&c->cdf[i]);
     }
-    c->frame_hdr = NULL;
+    dav1d_reset_frame(c);
     c->seq_hdr = NULL;
     dav1d_ref_dec(&c->seq_hdr_ref);
-
-    for (int n = 0; n < c->n_tile_data; n++)
-        dav1d_data_unref_internal(&c->tile[n].data);
-    c->n_tile_data = 0;
-    c->n_tiles = 0;
 
     c->mastering_display = NULL;
     c->content_light = NULL;
