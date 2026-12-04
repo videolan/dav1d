@@ -111,7 +111,6 @@ static int picture_alloc(Dav1dContext *const c,
                          Dav1dSequenceHeader *const seq_hdr, Dav1dRef *const seq_hdr_ref,
                          Dav1dFrameHeader *const frame_hdr, Dav1dRef *const frame_hdr_ref,
                          const int bpc,
-                         const Dav1dDataProps *const props,
                          Dav1dPicAllocator *const p_allocator,
                          void **const extra_ptr)
 {
@@ -189,8 +188,7 @@ int dav1d_thread_picture_alloc(Dav1dContext *const c, Dav1dFrameContext *const f
     const int res = picture_alloc(c, &p->p, f->frame_hdr->width[1], f->frame_hdr->height,
                                   f->seq_hdr, f->seq_hdr_ref,
                                   f->frame_hdr, f->frame_hdr_ref,
-                                  bpc, &f->tile[0].data.m, &c->allocator,
-                                  (void **) &p->progress);
+                                  bpc, &c->allocator, (void **) &p->progress);
     if (res) return res;
 
     // Don't clear these flags from c->frame_flags if the frame is not going to be output.
@@ -233,8 +231,7 @@ int dav1d_picture_alloc_copy(Dav1dContext *const c, Dav1dPicture *const dst, con
     const int res = picture_alloc(c, dst, w, src->p.h,
                                   src->seq_hdr, src->seq_hdr_ref,
                                   src->frame_hdr, src->frame_hdr_ref,
-                                  src->p.bpc, &src->m, &pic_ctx->allocator,
-                                  NULL);
+                                  src->p.bpc, &pic_ctx->allocator, NULL);
     if (res) return res;
 
     dav1d_picture_copy_props(dst, src->content_light, src->content_light_ref,
