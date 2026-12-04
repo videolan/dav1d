@@ -309,6 +309,8 @@ static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
     }
 
     res = dav1d_apply_grain(c, out, &in->p);
+    if (res < 0)
+        dav1d_data_props_copy(&c->cached_error_props, &in->p.m);
     dav1d_thread_picture_unref(in);
 end:
     if (!c->all_layers && c->max_spatial_id && c->out.p.data[0]) {
@@ -398,6 +400,7 @@ static int gen_picture(Dav1dContext *const c)
     while (in->sz > 0) {
         const ptrdiff_t res = dav1d_parse_obus(c, in);
         if (res < 0) {
+            dav1d_data_props_copy(&c->cached_error_props, &in->m);
             dav1d_data_unref_internal(in);
         } else {
             assert((size_t)res <= in->sz);

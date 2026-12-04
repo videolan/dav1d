@@ -1705,7 +1705,6 @@ skip:
     return gb.ptr_end - gb.ptr_start;
 
 error:
-    dav1d_data_props_copy(&c->cached_error_props, &in->m);
     dav1d_log(c, gb.error ? "Overrun in OBU bit buffer\n" :
                             "Error parsing OBU data\n");
     return DAV1D_ERR(EINVAL);
