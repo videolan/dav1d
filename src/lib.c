@@ -529,6 +529,11 @@ void dav1d_flush(Dav1dContext *const c) {
     c->seq_hdr = NULL;
     dav1d_ref_dec(&c->seq_hdr_ref);
 
+    for (int n = 0; n < c->n_tile_data; n++)
+        dav1d_data_unref_internal(&c->tile[n].data);
+    c->n_tile_data = 0;
+    c->n_tiles = 0;
+
     c->mastering_display = NULL;
     c->content_light = NULL;
     c->itut_t35 = NULL;
