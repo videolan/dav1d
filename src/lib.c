@@ -431,7 +431,8 @@ int dav1d_send_data(Dav1dContext *const c, Dav1dData *const in)
     }
     if (c->in.data)
         return DAV1D_ERR(EAGAIN);
-    dav1d_data_ref(&c->in, in);
+    if (in->data)
+        dav1d_data_ref(&c->in, in);
 
     int res = gen_picture(c);
     if (!res)
