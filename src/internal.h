@@ -197,6 +197,7 @@ struct Dav1dContext {
     enum PictureFlags frame_flags;
     enum Dav1dEventFlags event_flags;
     Dav1dDataProps cached_error_props;
+    Dav1dDataProps error_props;
     int cached_error;
 
     Dav1dLogger logger;

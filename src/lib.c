@@ -178,6 +178,7 @@ COLD int dav1d_open(Dav1dContext **const c_out, const Dav1dSettings *const s) {
     c->decode_frame_type = s->decode_frame_type;
 
     dav1d_data_props_set_defaults(&c->cached_error_props);
+    dav1d_data_props_set_defaults(&c->error_props);
 
     if (dav1d_mem_pool_init(ALLOC_OBU_HDR, &c->seq_hdr_pool) ||
         dav1d_mem_pool_init(ALLOC_OBU_HDR, &c->frame_hdr_pool) ||
@@ -310,7 +311,7 @@ static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
 
     res = dav1d_apply_grain(c, out, &in->p);
     if (res < 0)
-        dav1d_data_props_copy(&c->cached_error_props, &in->p.m);
+        dav1d_data_props_copy(&c->error_props, &in->p.m);
     dav1d_thread_picture_unref(in);
 end:
     if (!c->all_layers && c->max_spatial_id && c->out.p.data[0]) {
@@ -365,7 +366,7 @@ static int drain_picture(Dav1dContext *const c, Dav1dPicture *const out) {
         const int error = f->task_thread.retval;
         if (error) {
             f->task_thread.retval = 0;
-            dav1d_data_props_copy(&c->cached_error_props, &out_delayed->p.m);
+            dav1d_data_props_copy(&c->error_props, &out_delayed->p.m);
             dav1d_thread_picture_unref(out_delayed);
             return error;
         }
@@ -400,18 +401,16 @@ static int gen_picture(Dav1dContext *const c)
     while (in->sz > 0) {
         const ptrdiff_t res = dav1d_parse_obus(c, in);
         if (res < 0) {
-            dav1d_data_props_copy(&c->cached_error_props, &in->m);
+            dav1d_data_props_copy(&c->error_props, &in->m);
             dav1d_data_unref_internal(in);
-        } else {
-            assert((size_t)res <= in->sz);
-            in->sz -= res;
-            in->data += res;
-            if (!in->sz) dav1d_data_unref_internal(in);
+            return (int)res;
         }
+        assert((size_t)res <= in->sz);
+        in->sz -= res;
+        in->data += res;
+        if (!in->sz) dav1d_data_unref_internal(in);
         if (output_picture_ready(c, 0))
             break;
-        if (res < 0)
-            return (int)res;
     }
 
     return 0;
@@ -452,6 +451,9 @@ int dav1d_get_picture(Dav1dContext *const c, Dav1dPicture *const out)
     if (c->cached_error) {
         const int res = c->cached_error;
         c->cached_error = 0;
+        dav1d_data_props_unref_internal(&c->error_props);
+        c->error_props = c->cached_error_props;
+        dav1d_data_props_set_defaults(&c->cached_error_props);
         return res;
     }
 
@@ -548,6 +550,7 @@ void dav1d_flush(Dav1dContext *const c) {
     dav1d_ref_dec(&c->itut_t35_ref);
 
     dav1d_data_props_unref_internal(&c->cached_error_props);
+    dav1d_data_props_unref_internal(&c->error_props);
 
     if (c->n_fc == 1 && c->n_tc == 1) return;
     atomic_store_explicit(c->flush, 1, memory_order_relaxed);
@@ -706,8 +709,8 @@ int dav1d_get_decode_error_data_props(Dav1dContext *const c, Dav1dDataProps *con
     validate_input_or_ret(out != NULL, DAV1D_ERR(EINVAL));
 
     dav1d_data_props_unref_internal(out);
-    *out = c->cached_error_props;
-    dav1d_data_props_set_defaults(&c->cached_error_props);
+    *out = c->error_props;
+    dav1d_data_props_set_defaults(&c->error_props);
 
     return 0;
 }
