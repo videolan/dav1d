@@ -313,7 +313,7 @@ static inline unsigned get_lo_ctx(const uint8_t *const levels,
         mag += levels[0 * stride + 2];
         *hi_mag = mag;
         mag += levels[0 * stride + 3] + levels[0 * stride + 4];
-        offset = 26 + (y > 1 ? 10 : y * 5);
+        offset = y > 1 ? 10 : y * 5;
     }
     return offset + (mag > 512 ? 4 : (mag + 64) >> 7);
 }
@@ -408,6 +408,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
     const int tx2dszctx = slw + slh;
     const enum TxClass tx_class = dav1d_tx_type_class[*txtp];
     const int is_1d = tx_class != TX_CLASS_2D;
+    assert(!is_1d || t_dim->max < TX_32X32);
     switch (tx2dszctx) {
 #define case_sz(sz, bin, ns, is_1d) \
     case sz: { \
@@ -447,7 +448,6 @@ static int decode_coefs(Dav1dTaskContext *const t,
     unsigned rc, dc_tok;
 
     if (eob) {
-        uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok[tx_ctx];
         uint8_t *const levels = t->scratch.levels; // bits 0-5: tok, 6-7: lo_tok
 
         /* eob */
@@ -550,6 +550,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
         const uint16_t *scan;
         switch (tx_class) {
         case TX_CLASS_2D: {
+            uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok_2d[tx_ctx];
             const unsigned nonsquare_tx = tx >= RTX_4X8;
             const uint8_t (*const lo_ctx_offsets)[5] =
                 dav1d_lo_ctx_offsets[nonsquare_tx + (tx & nonsquare_tx)];
@@ -561,6 +562,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
             DECODE_COEFS_CLASS(TX_CLASS_2D);
         }
         case TX_CLASS_H: {
+            uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok_1d[tx_ctx];
             const uint8_t (*const lo_ctx_offsets)[5] = NULL;
             const ptrdiff_t stride = 16;
             const unsigned shift = slh + 2, shift2 = 0;
@@ -569,6 +571,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
             DECODE_COEFS_CLASS(TX_CLASS_H);
         }
         case TX_CLASS_V: {
+            uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok_1d[tx_ctx];
             const uint8_t (*const lo_ctx_offsets)[5] = NULL;
             const ptrdiff_t stride = 16;
             const unsigned shift = slw + 2, shift2 = slh + 2;
