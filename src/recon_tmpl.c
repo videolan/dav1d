@@ -330,7 +330,9 @@ static int decode_coefs(Dav1dTaskContext *const t,
     const Dav1dFrameContext *const f = t->f;
     const int lossless = f->frame_hdr->segmentation.lossless[b->seg_id];
     const TxfmInfo *const t_dim = &dav1d_txfm_dimensions[tx];
+    const int tx_ctx = t_dim->ctx * 2 + chroma;
     const int dbg = DEBUG_BLOCK_INFO && plane && 0;
+    assert(!chroma || t_dim->max < TX_64X64);
 
     if (dbg)
         printf("Start: r=%d\n", ts->msac.rng);
@@ -428,7 +430,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
     if (eob > 1) {
         const int eob_bin = eob - 2;
         uint16_t *const eob_hi_bit_cdf =
-            ts->cdf.coef.eob_hi_bit[t_dim->ctx][chroma][eob_bin];
+            ts->cdf.coef.eob_hi_bit[tx_ctx][eob_bin];
         const int eob_hi_bit = dav1d_msac_decode_bool_adapt(&ts->msac, eob_hi_bit_cdf);
         if (dbg)
             printf("Post-eob_hi_bit[%d][%d][%d][%d]: r=%d\n",
@@ -440,12 +442,12 @@ static int decode_coefs(Dav1dTaskContext *const t,
     assert(eob >= 0);
 
     // base tokens
-    uint16_t (*const eob_cdf)[4] = ts->cdf.coef.eob_base_tok[t_dim->ctx][chroma];
+    uint16_t (*const eob_cdf)[4] = ts->cdf.coef.eob_base_tok[tx_ctx];
     uint16_t (*const hi_cdf)[4] = ts->cdf.coef.br_tok[imin(t_dim->ctx, 3)][chroma];
     unsigned rc, dc_tok;
 
     if (eob) {
-        uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok[t_dim->ctx][chroma];
+        uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok[tx_ctx];
         uint8_t *const levels = t->scratch.levels; // bits 0-5: tok, 6-7: lo_tok
 
         /* eob */

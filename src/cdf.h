@@ -102,10 +102,10 @@ typedef struct CdfCoefContext {
     ALIGN(uint16_t eob_bin_256[2][2][9 + 7], 32);
     ALIGN(uint16_t eob_bin_512[2][10 + 6], 32);
     ALIGN(uint16_t eob_bin_1024[2][11 + 5], 32);
-    ALIGN(uint16_t eob_base_tok[N_TX_SIZES][2][4][4], 8);
-    ALIGN(uint16_t base_tok[N_TX_SIZES][2][41][4], 8);
+    ALIGN(uint16_t eob_base_tok[2 * N_TX_SIZES - 1][4][4], 8);
+    ALIGN(uint16_t base_tok[2 * N_TX_SIZES - 1][41][4], 8);
     ALIGN(uint16_t br_tok[4 /*5*/][2][21][4], 8);
-    ALIGN(uint16_t eob_hi_bit[N_TX_SIZES][2][9][2], 4);
+    ALIGN(uint16_t eob_hi_bit[2 * N_TX_SIZES - 1][9][2], 4);
     ALIGN(uint16_t skip[N_TX_SIZES][13][2], 4);
     ALIGN(uint16_t dc_sign[2][3][2], 4);
 } CdfCoefContext;
