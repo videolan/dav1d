@@ -1220,7 +1220,7 @@ static int decode_b(Dav1dTaskContext *const t,
             imax(b_dim[2], b_dim[3]) <= 3 && f->seq_hdr->filter_intra)
         {
             const int is_filter = dav1d_msac_decode_bool_adapt(&ts->msac,
-                                      ts->cdf.m.use_filter_intra[bs]);
+                                      ts->cdf.m.use_filter_intra[bs - BS_32x32]);
             if (is_filter) {
                 b->y_mode = FILTER_PRED;
                 b->y_angle = dav1d_msac_decode_symbol_adapt8(&ts->msac,

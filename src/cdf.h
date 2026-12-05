@@ -57,7 +57,7 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t restore_wiener[2], 4);
     ALIGN(uint16_t restore_sgrproj[2], 4);
     ALIGN(uint16_t txtp_inter3[4][2], 4);
-    ALIGN(uint16_t use_filter_intra[N_BS_SIZES][2], 4);
+    ALIGN(uint16_t use_filter_intra[N_BS_SIZES - BS_32x32][2], 4);
     ALIGN(uint16_t txpart[7][3][2], 4);
     ALIGN(uint16_t skip[3][2], 4);
     ALIGN(uint16_t pal_y[7][3][2], 4);

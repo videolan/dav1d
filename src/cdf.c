@@ -86,28 +86,20 @@ static const CdfDefaultContext default_cdf = {
             { CDF12(20155, 21301, 22838, 23178, 23261, 23533,
                     23703, 24804, 25352, 26575, 27016, 28049) },
         }, .use_filter_intra = {
-            [BS_4x4]     = { CDF1( 4621) },
-            [BS_4x8]     = { CDF1( 6743) },
-            [BS_8x4]     = { CDF1( 5893) },
-            [BS_8x8]     = { CDF1( 7866) },
-            [BS_8x16]    = { CDF1(12551) },
-            [BS_16x8]    = { CDF1( 9394) },
-            [BS_16x16]   = { CDF1(12408) },
-            [BS_16x32]   = { CDF1(14301) },
-            [BS_32x16]   = { CDF1(12756) },
-            [BS_32x32]   = { CDF1(22343) },
-            [BS_32x64]   = { CDF1(16384) },
-            [BS_64x32]   = { CDF1(16384) },
-            [BS_64x64]   = { CDF1(16384) },
-            [BS_64x128]  = { CDF1(16384) },
-            [BS_128x64]  = { CDF1(16384) },
-            [BS_128x128] = { CDF1(16384) },
-            [BS_4x16]    = { CDF1(12770) },
-            [BS_16x4]    = { CDF1(10368) },
-            [BS_8x32]    = { CDF1(20229) },
-            [BS_32x8]    = { CDF1(18101) },
-            [BS_16x64]   = { CDF1(16384) },
-            [BS_64x16]   = { CDF1(16384) },
+            [BS_4x4   - BS_32x32] = { CDF1( 4621) },
+            [BS_4x8   - BS_32x32] = { CDF1( 6743) },
+            [BS_8x4   - BS_32x32] = { CDF1( 5893) },
+            [BS_8x8   - BS_32x32] = { CDF1( 7866) },
+            [BS_8x16  - BS_32x32] = { CDF1(12551) },
+            [BS_16x8  - BS_32x32] = { CDF1( 9394) },
+            [BS_16x16 - BS_32x32] = { CDF1(12408) },
+            [BS_16x32 - BS_32x32] = { CDF1(14301) },
+            [BS_32x16 - BS_32x32] = { CDF1(12756) },
+            [BS_32x32 - BS_32x32] = { CDF1(22343) },
+            [BS_4x16  - BS_32x32] = { CDF1(12770) },
+            [BS_16x4  - BS_32x32] = { CDF1(10368) },
+            [BS_8x32  - BS_32x32] = { CDF1(20229) },
+            [BS_32x8  - BS_32x32] = { CDF1(18101) },
         }, .filter_intra = {
             CDF4(8949, 12776, 17211, 29558),
         }, .uv_mode = {
@@ -3964,7 +3956,7 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_1d(1, m.restore_wiener);
     update_cdf_1d(1, m.restore_sgrproj);
     update_cdf_2d(4, 1, m.txtp_inter3);
-    update_cdf_2d(N_BS_SIZES, 1, m.use_filter_intra);
+    update_cdf_2d(N_BS_SIZES - BS_32x32, 1, m.use_filter_intra);
     update_cdf_3d(7, 3, 1, m.txpart);
     update_cdf_2d(3, 1, m.skip);
     update_cdf_3d(7, 3, 1, m.pal_y);
