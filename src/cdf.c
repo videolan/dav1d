@@ -3981,7 +3981,7 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_2d(8, N_COMP_INTER_PRED_MODES - 1, m.comp_inter_mode);
     update_cdf_3d(2, 8, DAV1D_N_SWITCHABLE_FILTERS - 1, m.filter);
     update_cdf_2d(3, 3, m.interintra_mode);
-    update_cdf_2d(N_BS_SIZES, 2, m.motion_mode);
+    update_cdf_2d(BS_8x4, 2, m.motion_mode);
     update_cdf_2d(3, 1, m.skip_mode);
     update_cdf_2d(6, 1, m.newmv_mode);
     update_cdf_2d(2, 1, m.globalmv_mode);
@@ -4000,7 +4000,7 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_2d(3, 1, m.seg_pred);
     update_cdf_2d(3, 1, m.interintra);
     update_cdf_2d(7, 1, m.interintra_wedge);
-    update_cdf_2d(N_BS_SIZES, 1, m.obmc);
+    update_cdf_2d(BS_8x4, 1, m.obmc);
 
     for (int k = 0; k < 2; k++) {
         update_cdf_1d(10, mv.comp[k].classes);
