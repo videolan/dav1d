@@ -1298,7 +1298,7 @@ static int decode_b(Dav1dTaskContext *const t,
             b->y_mode == FILTER_PRED ? DC_PRED : b->y_mode;
         BlockContext *edge = t->a;
         for (int i = 0, off = bx4; i < 2; i++, off = by4, edge = &t->l) {
-            int t_lsz = ((uint8_t *) &t_dim->lw)[i]; // lw then lh
+            int t_lsz = ((const uint8_t *) t_dim)[offsetof(TxfmInfo, lw) + i]; // lw then lh
 #define set_ctx(rep_macro) \
             rep_macro(edge->tx_intra, off, t_lsz); \
             rep_macro(edge->tx, off, t_lsz); \
