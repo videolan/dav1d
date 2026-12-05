@@ -89,7 +89,7 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t comp_bwd_ref[2][3][2], 4);
     ALIGN(uint16_t comp_uni_ref[3][3][2], 4);
     ALIGN(uint16_t seg_pred[3][2], 4);
-    ALIGN(uint16_t interintra[7][2], 4);
+    ALIGN(uint16_t interintra[4][2], 4);
     ALIGN(uint16_t interintra_wedge[7][2], 4);
     ALIGN(uint16_t obmc[N_BS_SIZES][2], 4);
 } CdfModeContext;
