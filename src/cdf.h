@@ -62,6 +62,7 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t skip[3][2], 4);
     ALIGN(uint16_t pal_y[7][3][2], 4);
     ALIGN(uint16_t pal_uv[2][2], 4);
+    ALIGN(uint16_t dc_sign[2][3][2], 4);
 
     /* key/intra */
     ALIGN(uint16_t intrabc[2], 4);
@@ -107,7 +108,6 @@ typedef struct CdfCoefContext {
     ALIGN(uint16_t br_tok[4 /*5*/][2][21][4], 8);
     ALIGN(uint16_t eob_hi_bit[2 * N_TX_SIZES - 1][9][2], 4);
     ALIGN(uint16_t skip[N_TX_SIZES][13][2], 4);
-    ALIGN(uint16_t dc_sign[2][3][2], 4);
 } CdfCoefContext;
 
 typedef struct CdfMvComponent {

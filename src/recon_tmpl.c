@@ -609,7 +609,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
     }
 
     const int dc_sign_ctx = get_dc_sign_ctx(tx, a, l);
-    uint16_t *const dc_sign_cdf = ts->cdf.coef.dc_sign[chroma][dc_sign_ctx];
+    uint16_t *const dc_sign_cdf = ts->cdf.m.dc_sign[chroma][dc_sign_ctx];
     const int dc_sign = dav1d_msac_decode_bool_adapt(&ts->msac, dc_sign_cdf);
     if (dbg)
         printf("Post-dc_sign[%d][%d][%d]: r=%d\n",

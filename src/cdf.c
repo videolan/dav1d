@@ -596,6 +596,9 @@ static const CdfDefaultContext default_cdf = {
                     { CDF7(31190, 31329, 31516, 31679, 31825, 32026, 32322) },
                 },
             },
+        }, .dc_sign = {
+            { { CDF1(16000) }, { CDF1(13056) }, { CDF1(18816) } },
+            { { CDF1(15232) }, { CDF1(12928) }, { CDF1(17280) } },
         }, .intrabc = {
             CDF1(30531)
         },
@@ -1221,9 +1224,6 @@ static const CdfCoefContext default_coef_cdf[4] = {
                 { CDF3( 8192, 16384, 24576) },
                 { CDF3( 8192, 16384, 24576) },
             },
-        }, .dc_sign = {
-            { { CDF1(16000) }, { CDF1(13056) }, { CDF1(18816) } },
-            { { CDF1(15232) }, { CDF1(12928) }, { CDF1(17280) } },
         }, .br_tok = {
             {
                 {
@@ -1945,9 +1945,6 @@ static const CdfCoefContext default_coef_cdf[4] = {
                 { CDF3( 8192, 16384, 24576) },
                 { CDF3( 8192, 16384, 24576) },
             },
-        }, .dc_sign = {
-            { { CDF1(16000) }, { CDF1(13056) }, { CDF1(18816) } },
-            { { CDF1(15232) }, { CDF1(12928) }, { CDF1(17280) } },
         }, .br_tok = {
             {
                 {
@@ -2669,9 +2666,6 @@ static const CdfCoefContext default_coef_cdf[4] = {
                 { CDF3( 8192, 16384, 24576) },
                 { CDF3( 8192, 16384, 24576) },
             },
-        }, .dc_sign = {
-            { { CDF1(16000) }, { CDF1(13056) }, { CDF1(18816) } },
-            { { CDF1(15232) }, { CDF1(12928) }, { CDF1(17280) } },
         }, .br_tok = {
             {
                 {
@@ -3393,9 +3387,6 @@ static const CdfCoefContext default_coef_cdf[4] = {
                 { CDF3( 8192, 16384, 24576) },
                 { CDF3( 8192, 16384, 24576) },
             },
-        }, .dc_sign = {
-            { { CDF1(16000) }, { CDF1(13056) }, { CDF1(18816) } },
-            { { CDF1(15232) }, { CDF1(12928) }, { CDF1(17280) } },
         }, .br_tok = {
             {
                 {
@@ -3615,7 +3606,6 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_4d(4, 2, 21, 3, coef.br_tok);
     update_cdf_3d(2 * N_TX_SIZES - 1, 9, 1, coef.eob_hi_bit);
     update_cdf_3d(N_TX_SIZES, 13, 1, coef.skip);
-    update_cdf_3d(2, 3, 1, coef.dc_sign);
 
     update_cdf_3d(2, N_INTRA_PRED_MODES, N_UV_INTRA_PRED_MODES - 1 - !k, m.uv_mode);
     update_cdf_2d(4, N_PARTITIONS - 3, m.partition[BL_128X128]);
@@ -3645,6 +3635,7 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_2d(3, 1, m.skip);
     update_cdf_3d(7, 3, 1, m.pal_y);
     update_cdf_2d(2, 1, m.pal_uv);
+    update_cdf_3d(2, 3, 1, m.dc_sign);
 
     if (IS_KEY_OR_INTRA(hdr))
         return;
