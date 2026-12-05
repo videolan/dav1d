@@ -1811,7 +1811,7 @@ static int decode_b(Dav1dTaskContext *const t,
             }
 
             // interintra flags
-            const int ii_sz_grp = dav1d_ymode_size_context[bs];
+            const int ii_sz_grp = dav1d_ymode_size_context[bs] - 1;
             if (f->seq_hdr->inter_intra &&
                 interintra_allowed_mask & (1 << bs) &&
                 dav1d_msac_decode_bool_adapt(&ts->msac,

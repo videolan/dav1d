@@ -245,10 +245,8 @@ static const CdfDefaultContext default_cdf = {
             { CDF15( 1135,  1322,  1493,  2635,  2696,  2737,  2770, 21016,
                     22935, 25057, 27251, 29173, 30089, 30960, 31933) },
         }, .interintra = {
-            { CDF1(16384) }, { CDF1(26887) }, { CDF1(27597) },
-            { CDF1(30237) },
+            { CDF1(26887) }, { CDF1(27597) }, { CDF1(30237) },
         }, .interintra_mode = {
-            { CDF3(8192, 16384, 24576) },
             { CDF3(1875, 11082, 27332) },
             { CDF3(2473,  9996, 26388) },
             { CDF3(4238, 11537, 25926) },
@@ -3982,7 +3980,7 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_2d(9, 15, m.wedge_idx);
     update_cdf_2d(8, N_COMP_INTER_PRED_MODES - 1, m.comp_inter_mode);
     update_cdf_3d(2, 8, DAV1D_N_SWITCHABLE_FILTERS - 1, m.filter);
-    update_cdf_2d(4, 3, m.interintra_mode);
+    update_cdf_2d(3, 3, m.interintra_mode);
     update_cdf_2d(N_BS_SIZES, 2, m.motion_mode);
     update_cdf_2d(3, 1, m.skip_mode);
     update_cdf_2d(6, 1, m.newmv_mode);
@@ -4000,7 +3998,7 @@ void dav1d_cdf_thread_update(const Dav1dFrameHeader *const hdr,
     update_cdf_3d(2, 3, 1, m.comp_bwd_ref);
     update_cdf_3d(3, 3, 1, m.comp_uni_ref);
     update_cdf_2d(3, 1, m.seg_pred);
-    update_cdf_2d(4, 1, m.interintra);
+    update_cdf_2d(3, 1, m.interintra);
     update_cdf_2d(7, 1, m.interintra_wedge);
     update_cdf_2d(N_BS_SIZES, 1, m.obmc);
 

@@ -71,7 +71,7 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t wedge_idx[9][16], 32);
     ALIGN(uint16_t comp_inter_mode[8][N_COMP_INTER_PRED_MODES], 16);
     ALIGN(uint16_t filter[2][8][DAV1D_N_SWITCHABLE_FILTERS + 1], 8);
-    ALIGN(uint16_t interintra_mode[4][4], 8);
+    ALIGN(uint16_t interintra_mode[3][4], 8);
     ALIGN(uint16_t motion_mode[N_BS_SIZES][3 + 1], 8);
     ALIGN(uint16_t skip_mode[3][2], 4);
     ALIGN(uint16_t newmv_mode[6][2], 4);
@@ -89,7 +89,7 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t comp_bwd_ref[2][3][2], 4);
     ALIGN(uint16_t comp_uni_ref[3][3][2], 4);
     ALIGN(uint16_t seg_pred[3][2], 4);
-    ALIGN(uint16_t interintra[4][2], 4);
+    ALIGN(uint16_t interintra[3][2], 4);
     ALIGN(uint16_t interintra_wedge[7][2], 4);
     ALIGN(uint16_t obmc[N_BS_SIZES][2], 4);
 } CdfModeContext;
