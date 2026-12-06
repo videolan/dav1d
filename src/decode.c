@@ -702,7 +702,7 @@ static inline void create_lf_mask_intra(Dav1dTaskContext *const t,
                                         const uint8_t (*const lflvl)[4][8][2],
                                         const int bx4, const int by4,
                                         const int cbx4, const int cby4,
-                                        const int has_chroma)
+                                        const int has_lf_chroma)
 {
     const Dav1dFrameContext *const f = t->f;
     dav1d_create_lf_mask_intra(&t->c->lf_mask_dsp, t->lf_mask, f->lf.level,
@@ -712,8 +712,8 @@ static inline void create_lf_mask_intra(Dav1dTaskContext *const t,
                                t->bx, t->by, f->w4, f->h4, bs,
                                b->tx, b->uvtx, f->cur.p.layout,
                                &t->a->tx_lpf_y[bx4], &t->l.tx_lpf_y[by4],
-                               has_chroma ? &t->a->tx_lpf_uv[cbx4] : NULL,
-                               has_chroma ? &t->l.tx_lpf_uv[cby4] : NULL);
+                               has_lf_chroma ? &t->a->tx_lpf_uv[cbx4] : NULL,
+                               has_lf_chroma ? &t->l.tx_lpf_uv[cby4] : NULL);
 }
 
 static inline void create_lf_mask_inter(Dav1dTaskContext *const t,
@@ -722,7 +722,7 @@ static inline void create_lf_mask_inter(Dav1dTaskContext *const t,
                                         const uint8_t (*const lflvl)[4][8][2],
                                         const int bx4, const int by4,
                                         const int cbx4, const int cby4,
-                                        const int has_chroma)
+                                        const int has_lf_chroma)
 {
     const Dav1dFrameContext *const f = t->f;
     const int is_comp = b->comp_type != COMP_INTER_NONE;
@@ -740,8 +740,8 @@ static inline void create_lf_mask_inter(Dav1dTaskContext *const t,
                                f->h4, b->skip, bs, ytx, tx_split, uvtx,
                                f->cur.p.layout, &t->a->tx_lpf_y[bx4],
                                &t->l.tx_lpf_y[by4],
-                               has_chroma ? &t->a->tx_lpf_uv[cbx4] : NULL,
-                               has_chroma ? &t->l.tx_lpf_uv[cby4] : NULL);
+                               has_lf_chroma ? &t->a->tx_lpf_uv[cbx4] : NULL,
+                               has_lf_chroma ? &t->l.tx_lpf_uv[cby4] : NULL);
 }
 
 static int decode_b(Dav1dTaskContext *const t,
@@ -766,6 +766,8 @@ static int decode_b(Dav1dTaskContext *const t,
     const int has_chroma = f->cur.p.layout != DAV1D_PIXEL_LAYOUT_I400 &&
                            (bw4 > ss_hor || t->bx & 1) &&
                            (bh4 > ss_ver || t->by & 1);
+    const int has_lf_chroma = has_chroma &&
+        (f->frame_hdr->loopfilter.level_u | f->frame_hdr->loopfilter.level_v);
 
     if (t->frame_thread.pass == 2) {
         if (b->intra) {
@@ -773,7 +775,7 @@ static int decode_b(Dav1dTaskContext *const t,
 
             if (f->lf.mask_pass == 2)
                 create_lf_mask_intra(t, bs, b, f->lf.lvl, bx4, by4, cbx4, cby4,
-                                     has_chroma);
+                                     has_lf_chroma);
 
             const enum IntraPredMode y_mode_nofilt =
                 b->y_mode == FILTER_PRED ? DC_PRED : b->y_mode;
@@ -842,7 +844,7 @@ static int decode_b(Dav1dTaskContext *const t,
 
             if (f->lf.mask_pass == 2)
                 create_lf_mask_inter(t, bs, b, f->lf.lvl, bx4, by4, cbx4, cby4,
-                                     has_chroma);
+                                     has_lf_chroma);
 
             const uint8_t *const filter = dav1d_filter_dir[b->filter2d];
             BlockContext *edge = t->a;
@@ -1291,7 +1293,7 @@ static int decode_b(Dav1dTaskContext *const t,
 
         if (t->frame_thread.pass == f->lf.mask_pass)
             create_lf_mask_intra(t, bs, b, ts->lflvl, bx4, by4, cbx4, cby4,
-                                 has_chroma);
+                                 has_lf_chroma);
 
         // update contexts
         const enum IntraPredMode y_mode_nofilt =
@@ -1949,7 +1951,7 @@ static int decode_b(Dav1dTaskContext *const t,
 
         if (t->frame_thread.pass == f->lf.mask_pass)
             create_lf_mask_inter(t, bs, b, ts->lflvl, bx4, by4, cbx4, cby4,
-                                 has_chroma);
+                                 has_lf_chroma);
 
         // context updates
         if (is_comp)
@@ -2654,6 +2656,8 @@ static void backup_tx_lpf_right_edge(const Dav1dTaskContext *const t) {
     int align_h = (f->bh + 31) & ~31;
     memcpy(&f->lf.tx_lpf_right_edge[0][align_h * tile_col + t->by],
            &t->l.tx_lpf_y[t->by & 16], sb_step);
+    if (!(f->frame_hdr->loopfilter.level_u | f->frame_hdr->loopfilter.level_v))
+        return;
     const int ss_ver = f->cur.p.layout == DAV1D_PIXEL_LAYOUT_I420;
     align_h >>= ss_ver;
     memcpy(&f->lf.tx_lpf_right_edge[1][align_h * tile_col + (t->by >> ss_ver)],
