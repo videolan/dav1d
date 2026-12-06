@@ -204,6 +204,7 @@ static inline void filter_plane_cols_y(const Dav1dFrameContext *const f,
             hmask[1] = mask[x][1][1];
             hmask[2] = mask[x][2][1];
         }
+        if (!(hmask[0] | hmask[1] | hmask[2])) continue;
         hmask[3] = 0;
         loop_filter_sb(&dst[x * 4], ls, hmask, &lvl[x], b4_stride,
                        &f->lf.lim_lut, endy4 - starty4 HIGHBD_CALL_SUFFIX);
@@ -235,6 +236,7 @@ static inline void filter_plane_rows_y(const Dav1dFrameContext *const f,
             mask[y][2][0] | ((unsigned) mask[y][2][1] << 16),
             0,
         };
+        if (!(vmask[0] | vmask[1] | vmask[2])) continue;
         loop_filter_sb(dst, ls, vmask, (const uint8_t(*)[2]) &lvl[0][1],
                        b4_stride, &f->lf.lim_lut, w HIGHBD_CALL_SUFFIX);
     }
@@ -268,6 +270,7 @@ static inline void filter_plane_cols_uv(const Dav1dFrameContext *const f,
             hmask[0] = mask[x][0][1];
             hmask[1] = mask[x][1][1];
         }
+        if (!(hmask[0] | hmask[1])) continue;
         hmask[2] = 0;
         loop_filter_sb(&u[x * 4], ls, hmask, &lvl[x], b4_stride,
                        &f->lf.lim_lut, endy4 - starty4 HIGHBD_CALL_SUFFIX);
@@ -302,6 +305,7 @@ static inline void filter_plane_rows_uv(const Dav1dFrameContext *const f,
             mask[y][1][0] | ((unsigned) mask[y][1][1] << (16 >> ss_hor)),
             0,
         };
+        if (!(vmask[0] | vmask[1])) continue;
         loop_filter_sb(&u[off_l], ls, vmask, lvl, b4_stride,
                        &f->lf.lim_lut, w HIGHBD_CALL_SUFFIX);
         loop_filter_sb(&v[off_l], ls, vmask, (const uint8_t(*)[2]) &lvl[0][1],
