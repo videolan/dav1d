@@ -283,14 +283,12 @@ struct Dav1dFrameContext {
         atomic_int deblock_progress; // in sby units
         atomic_uint *frame_progress, *copy_lpf_progress;
         int16_t *cbi; /* bits 0-4: txtp, bits 5-15: eob */
-        // indexed using (t->by >> 1) * (f->b4_stride >> 1) + (t->bx >> 1)
-        pixel (*pal)[3 /* plane */][8 /* idx */];
         // iterated over inside tile state
-        uint32_t /* Av1Block */ *b;
+        uint32_t /* Av1Block, palettes */ *b;
         uint8_t *pal_idx;
         coef *cf;
         int prog_sz;
-        int cbi_sz, pal_sz, pal_idx_sz, cf_sz;
+        int b_sz, cbi_sz, pal_idx_sz, cf_sz;
         // start offsets per tile
         unsigned *tile_start_off;
     } frame_thread;
@@ -371,7 +369,7 @@ struct Dav1dTileState {
     // one cache line per pass to avoid false sharing
     struct {
         ALIGN(uint8_t *pal_idx, 64);
-        uint32_t /* Av1Block */ *b;
+        uint32_t /* Av1Block, palettes */ *b;
         int16_t *cbi;
         coef *cf;
     } frame_thread[2 /* 0: reconstruction, 1: entropy */];

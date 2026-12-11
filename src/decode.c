@@ -756,9 +756,13 @@ static inline void create_lf_mask_inter(Dav1dTaskContext *const t,
  *   bit 12-15: y_mode
  *   bit 16-20: tx
  *   bit 21-23: y_angle + 3
- *   bit 24-27: pal_sz[0]
- *   bit 28-31: pal_sz[1]
+ *   bit 28:    pal_sz[0] is non-zero
+ *   bit 29-31: size in pairs of words, including the palettes
  *   word 1:    uv_mode, uv_angle, cfl_alpha
+ *   followed by the luma palette (8 pixels) if either pal_sz is non-zero,
+ *   and then the chroma palettes (2 x 8 pixels) if pal_sz[1] is non-zero,
+ *   which is when the size is at least four pairs. The palette sizes are
+ *   only used by the entropy decoding pass, so they're read back as 0 or 1.
  * inter, with max_ytx and uvtx derived from the block size:
  *   bit 12-15: filter2d
  *   bit 16-17: motion_mode
@@ -776,16 +780,20 @@ static inline void create_lf_mask_inter(Dav1dTaskContext *const t,
  * Fields that can be uninitialized (inter_mode and ref for intrabc, mask_sign)
  * are topmost so that they cannot spill into the others. */
 static inline int write_block_record(uint32_t *const rec, const Av1Block *const b,
+                                     const Dav1dFrameContext *const f,
                                      const enum BlockLevel bl,
                                      const enum BlockPartition bp)
 {
     const unsigned hdr = (bl * N_PARTITIONS + bp) | b->intra << 7 |
                          b->seg_id << 8 | b->skip << 11;
     if (b->intra) {
+        const int pal_y = !!b->pal_sz[0], pal_uv = !!b->pal_sz[1];
+        const int pal_planes = (pal_y | pal_uv) + 2 * pal_uv;
+        const unsigned sz = 1 + (pal_planes << !!f->seq_hdr->hbd);
         rec[0] = hdr | b->y_mode << 12 | b->tx << 16 | (b->y_angle + 3) << 21 |
-                 b->pal_sz[0] << 24 | (unsigned) b->pal_sz[1] << 28;
+                 pal_y << 28 | sz << 29;
         rec[1] = b->uv;
-        return 2;
+        return 2 * sz;
     }
 
     const int mm = b->comp_type == COMP_INTER_NONE ? b->motion_mode : MM_TRANSLATION;
@@ -821,10 +829,10 @@ static inline int read_block_record(Av1Block *const b, const uint32_t *const rec
         b->y_mode = (w0 >> 12) & 15;
         b->tx = (w0 >> 16) & 31;
         b->y_angle = ((w0 >> 21) & 7) - 3;
-        b->pal_sz[0] = (w0 >> 24) & 15;
-        b->pal_sz[1] = w0 >> 28;
+        b->pal_sz[0] = (w0 >> 28) & 1;
+        b->pal_sz[1] = w0 >> 31;
         b->uv = w1;
-        return 2;
+        return 2 * (w0 >> 29);
     }
 
     b->max_ytx = max_tx[0];
@@ -863,6 +871,15 @@ static inline enum BlockPartition read_block_partition(const uint32_t *const rec
     return bp < N_PARTITIONS ? (enum BlockPartition) bp : PARTITION_SPLIT;
 }
 
+/* Size of the frame threading block buffer in 32-bit words per pair of 4x4
+ * blocks. Block records take at most 8 bytes per 4x4 block. A palette of
+ * 24 << hbd bytes follows the record in blocks of at least four 4x4s, which
+ * fits within that for 8 bpc but requires 14 bytes per 4x4 block for hbd.
+ * Palettes can only be present if the palette index buffer is allocated. */
+static inline int block_buf_mul(const Dav1dFrameContext *const f) {
+    return 4 + 3 * (f->seq_hdr->hbd && f->frame_thread.pal_idx);
+}
+
 static int decode_b(Dav1dTaskContext *const t,
                     const enum BlockLevel bl,
                     const enum BlockSize bs,
@@ -888,7 +905,7 @@ static int decode_b(Dav1dTaskContext *const t,
         (f->frame_hdr->loopfilter.level_u | f->frame_hdr->loopfilter.level_v);
 
     if (t->frame_thread.pass == 2) {
-        ts->frame_thread[0].b += read_block_record(&b, ts->frame_thread[0].b, f, bs);
+        const int rec_sz = read_block_record(&b, ts->frame_thread[0].b, f, bs);
         if (b.intra) {
             f->bd_fn.recon_b_intra(t, bs, intra_edge_flags, &b);
 
@@ -1000,6 +1017,7 @@ static int decode_b(Dav1dTaskContext *const t,
                 dav1d_memset_pow2[ulog2(cbh4)](&t->l.uvmode[cby4], DC_PRED);
             }
         }
+        ts->frame_thread[0].b += rec_sz;
         return 0;
     }
 
@@ -2227,8 +2245,8 @@ static int decode_b(Dav1dTaskContext *const t,
     }
 
     if (t->frame_thread.pass == 1) {
-        const int rec_sz = write_block_record(ts->frame_thread[1].b, &b, bl, bp);
-        assert(rec_sz <= 2 * bw4 * bh4);
+        const int rec_sz = write_block_record(ts->frame_thread[1].b, &b, f, bl, bp);
+        assert(2 * rec_sz <= block_buf_mul(f) * bw4 * bh4);
         ts->frame_thread[1].b += rec_sz;
     }
 
@@ -2610,12 +2628,13 @@ static void setup_tile(Dav1dTileState *const ts,
     const int sb_shift = f->sb_shift;
 
     const uint8_t *const size_mul = ss_size_mul[f->cur.p.layout];
+    const int b_mul = block_buf_mul(f);
     for (int p = 0; p < 2; p++) {
         ts->frame_thread[p].pal_idx = f->frame_thread.pal_idx ?
             &f->frame_thread.pal_idx[(size_t)tile_start_off * size_mul[1] / 8] :
             NULL;
         ts->frame_thread[p].b = f->frame_thread.b ?
-            &f->frame_thread.b[tile_start_off >> 3] : NULL;
+            &f->frame_thread.b[(size_t)(tile_start_off >> 5) * b_mul] : NULL;
         ts->frame_thread[p].cbi = f->frame_thread.cbi ?
             &f->frame_thread.cbi[(size_t)tile_start_off * size_mul[0] / 64] :
             NULL;
@@ -3060,19 +3079,6 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
         }
 
         if (f->frame_hdr->allow_screen_content_tools) {
-            const int pal_sz = num_sb128 << hbd;
-            if (pal_sz != f->frame_thread.pal_sz) {
-                dav1d_free_aligned(f->frame_thread.pal);
-                f->frame_thread.pal =
-                    dav1d_alloc_aligned(ALLOC_PAL, sizeof(*f->frame_thread.pal) *
-                                        pal_sz * 16 * 16, 64);
-                if (!f->frame_thread.pal) {
-                    f->frame_thread.pal_sz = 0;
-                    goto error;
-                }
-                f->frame_thread.pal_sz = pal_sz;
-            }
-
             const int pal_idx_sz = num_sb128 * size_mul[1];
             if (pal_idx_sz != f->frame_thread.pal_idx_sz) {
                 dav1d_free_aligned(f->frame_thread.pal_idx);
@@ -3085,10 +3091,21 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
                 }
                 f->frame_thread.pal_idx_sz = pal_idx_sz;
             }
-        } else if (f->frame_thread.pal) {
-            dav1d_freep_aligned(&f->frame_thread.pal);
+        } else if (f->frame_thread.pal_idx) {
             dav1d_freep_aligned(&f->frame_thread.pal_idx);
-            f->frame_thread.pal_sz = f->frame_thread.pal_idx_sz = 0;
+            f->frame_thread.pal_idx_sz = 0;
+        }
+
+        const int b_sz = num_sb128 * block_buf_mul(f);
+        if (b_sz != f->frame_thread.b_sz) {
+            dav1d_free_aligned(f->frame_thread.b);
+            f->frame_thread.b =
+                dav1d_alloc_aligned(ALLOC_BLOCK, (size_t)b_sz * 32 * 32 * 2, 64);
+            if (!f->frame_thread.b) {
+                f->frame_thread.b_sz = 0;
+                goto error;
+            }
+            f->frame_thread.b_sz = b_sz;
         }
     }
 
@@ -3198,16 +3215,6 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
         if (!f->lf.mask) {
             f->lf.mask_sz = 0;
             goto error;
-        }
-        if (c->n_fc > 1) {
-            // at most 8 bytes per 4x4 block
-            dav1d_free_aligned(f->frame_thread.b);
-            f->frame_thread.b = dav1d_alloc_aligned(ALLOC_BLOCK, (size_t)num_sb128 *
-                                                    32 * 32 * 8, 64);
-            if (!f->frame_thread.b) {
-                f->lf.mask_sz = 0;
-                goto error;
-            }
         }
         f->lf.mask_sz = num_sb128;
     }

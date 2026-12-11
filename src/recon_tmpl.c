@@ -46,6 +46,10 @@
 #include "src/tables.h"
 #include "src/wedge.h"
 
+/* With frame threading, the palette of a block is stored
+ * after the two 32-bit words of its block record. */
+#define frame_thread_pal(ts, p) ((pixel (*)[8]) &(ts)->frame_thread[p].b[2])
+
 static inline unsigned read_golomb(MsacContext *const msac) {
     int len = 0;
     unsigned val = 1;
@@ -1225,8 +1229,7 @@ void bytefn(dav1d_recon_b_intra)(Dav1dTaskContext *const t, const enum BlockSize
                     pal_idx = t->scratch.pal_idx_y;
                 }
                 const pixel *const pal = t->frame_thread.pass ?
-                    f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                                        ((t->bx >> 1) + (t->by & 1))][0] :
+                    frame_thread_pal(ts, t->frame_thread.pass & 1)[0] :
                     bytefn(t->scratch.pal)[0];
                 f->dsp->ipred.pal_pred(dst, f->cur.stride[0], pal,
                                        pal_idx, bw4 * 4, bh4 * 4);
@@ -1406,8 +1409,7 @@ void bytefn(dav1d_recon_b_intra)(Dav1dTaskContext *const t, const enum BlockSize
                 if (t->frame_thread.pass) {
                     const int p = t->frame_thread.pass & 1;
                     assert(ts->frame_thread[p].pal_idx);
-                    pal = f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                                              ((t->bx >> 1) + (t->by & 1))];
+                    pal = frame_thread_pal(ts, p);
                     pal_idx = ts->frame_thread[p].pal_idx;
                     ts->frame_thread[p].pal_idx += cbw4 * cbh4 * 8;
                 } else {
@@ -2140,11 +2142,8 @@ void bytefn(dav1d_copy_pal_block_y)(Dav1dTaskContext *const t,
                                     const int bw4, const int bh4)
 
 {
-    const Dav1dFrameContext *const f = t->f;
     pixel *const pal = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))][0] :
-        bytefn(t->scratch.pal)[0];
+        frame_thread_pal(t->ts, 1)[0] : bytefn(t->scratch.pal)[0];
     for (int x = 0; x < bw4; x++)
         memcpy(bytefn(t->al_pal)[0][bx4 + x][0], pal, 8 * sizeof(pixel));
     for (int y = 0; y < bh4; y++)
@@ -2156,11 +2155,8 @@ void bytefn(dav1d_copy_pal_block_uv)(Dav1dTaskContext *const t,
                                      const int bw4, const int bh4)
 
 {
-    const Dav1dFrameContext *const f = t->f;
     const pixel (*const pal)[8] = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))] :
-        bytefn(t->scratch.pal);
+        frame_thread_pal(t->ts, 1) : bytefn(t->scratch.pal);
     // see aomedia bug 2183 for why we use luma coordinates here
     for (int pl = 1; pl <= 2; pl++) {
         for (int x = 0; x < bw4; x++)
@@ -2227,9 +2223,7 @@ void bytefn(dav1d_read_pal_plane)(Dav1dTaskContext *const t, Av1Block *const b,
 
     // parse new entries
     pixel *const pal = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))][pl] :
-        bytefn(t->scratch.pal)[pl];
+        frame_thread_pal(ts, 1)[pl] : bytefn(t->scratch.pal)[pl];
     if (i < pal_sz) {
         const int bpc = BITDEPTH == 8 ? 8 : f->cur.p.bpc;
         int prev = pal[i++] = dav1d_msac_decode_bools(&ts->msac, bpc);
@@ -2285,9 +2279,7 @@ void bytefn(dav1d_read_pal_uv)(Dav1dTaskContext *const t, Av1Block *const b,
     Dav1dTileState *const ts = t->ts;
     const Dav1dFrameContext *const f = t->f;
     pixel *const pal = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))][2] :
-        bytefn(t->scratch.pal)[2];
+        frame_thread_pal(ts, 1)[2] : bytefn(t->scratch.pal)[2];
     const int bpc = BITDEPTH == 8 ? 8 : f->cur.p.bpc;
     if (dav1d_msac_decode_bool_equi(&ts->msac)) {
         const int bits = bpc - 4 + dav1d_msac_decode_bools(&ts->msac, 2);

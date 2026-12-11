@@ -634,7 +634,6 @@ static COLD void close_internal(Dav1dContext **const c_out, int flush) {
             dav1d_free_aligned(f->frame_thread.pal_idx);
             dav1d_free_aligned(f->frame_thread.cf);
             dav1d_free(f->frame_thread.tile_start_off);
-            dav1d_free_aligned(f->frame_thread.pal);
         }
         if (c->n_tc > 1) {
             pthread_cond_destroy(&f->task_thread.cond);
