@@ -3075,10 +3075,10 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
         dav1d_free(f->lf.mask);
         dav1d_free_aligned(f->lf.level[0]);
         f->lf.mask = dav1d_malloc(ALLOC_LF, sizeof(*f->lf.mask) * num_sb128);
-        // over-allocate by 3 bytes since some of the SIMD implementations
-        // index these from the level type and can thus over-read by up to 3
+        // over-allocate by 16 bytes since some of the SIMD implementations
+        // use 16-byte loads which can over-read by up to 13 bytes
         size_t level_bytes = sizeof(*f->lf.level[0]) * num_sb128 * 32 * 32;
-        f->lf.level[0] = dav1d_alloc_aligned(ALLOC_LF, 2 * level_bytes + 3, 64);
+        f->lf.level[0] = dav1d_alloc_aligned(ALLOC_LF, 2 * level_bytes + 16, 64);
         if (!f->lf.mask || !f->lf.level[0]) {
             f->lf.mask_sz = 0;
             goto error;
