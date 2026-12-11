@@ -744,6 +744,125 @@ static inline void create_lf_mask_inter(Dav1dTaskContext *const t,
                                has_lf_chroma ? &t->l.tx_lpf_uv[cby4] : NULL);
 }
 
+/* With frame threading, blocks are passed from the entropy pass to the
+ * reconstruction pass as records of one to three pairs of 32-bit words:
+ *
+ *   bit 0-5:   bl * N_PARTITIONS + bp
+ *   bit 6:     second pair present
+ *   bit 7:     intra
+ *   bit 8-10:  seg_id
+ *   bit 11:    skip
+ * intra, with uvtx derived from the block size:
+ *   bit 12-15: y_mode
+ *   bit 16-20: tx
+ *   bit 21-23: y_angle + 3
+ *   bit 24-27: pal_sz[0]
+ *   bit 28-31: pal_sz[1]
+ *   word 1:    uv_mode, uv_angle, cfl_alpha
+ * inter, with max_ytx and uvtx derived from the block size:
+ *   bit 12-15: filter2d
+ *   bit 16-17: motion_mode
+ *   bit 18-25: wedge_idx, interintra_mode, interintra_type
+ *   bit 26-28: inter_mode
+ *   bit 29-31: ref[0]
+ *   word 1:    mv[0]
+ * second pair, for compound prediction, warped motion and transform splits:
+ *   word 2:    mv[1]
+ *   word 3:    tx_split1 (16 bits), tx_split0 (8), comp_type (3),
+ *              ref[1] + 1 (3), unused (1), mask_sign (1)
+ * third pair, for warped motion:
+ *   word 4-5:  matrix
+ *
+ * Fields that can be uninitialized (inter_mode and ref for intrabc, mask_sign)
+ * are topmost so that they cannot spill into the others. */
+static inline int write_block_record(uint32_t *const rec, const Av1Block *const b,
+                                     const enum BlockLevel bl,
+                                     const enum BlockPartition bp)
+{
+    const unsigned hdr = (bl * N_PARTITIONS + bp) | b->intra << 7 |
+                         b->seg_id << 8 | b->skip << 11;
+    if (b->intra) {
+        rec[0] = hdr | b->y_mode << 12 | b->tx << 16 | (b->y_angle + 3) << 21 |
+                 b->pal_sz[0] << 24 | (unsigned) b->pal_sz[1] << 28;
+        rec[1] = b->uv;
+        return 2;
+    }
+
+    const int mm = b->comp_type == COMP_INTER_NONE ? b->motion_mode : MM_TRANSLATION;
+    const int ext = b->comp_type || b->tx_split0 || b->tx_split1 || mm == MM_WARP;
+    rec[0] = hdr | ext << 6 | b->filter2d << 12 | mm << 16 | b->interintra << 18 |
+             (unsigned) b->inter_mode << 26 | (unsigned) b->ref[0] << 29;
+    rec[1] = b->mv[0].n;
+    if (!ext) return 2;
+
+    rec[2] = b->mv[1].n;
+    rec[3] = b->tx_split1 | b->tx_split0 << 16 | b->comp_type << 24 |
+             (unsigned) (b->ref[1] + 1) << 27 | (unsigned) b->mask_sign << 31;
+    if (mm != MM_WARP) return 4;
+
+    memcpy(&rec[4], b->matrix, sizeof(b->matrix));
+    return 6;
+}
+
+static inline int read_block_record(Av1Block *const b, const uint32_t *const rec,
+                                    const Dav1dFrameContext *const f,
+                                    const enum BlockSize bs)
+{
+    const unsigned w0 = rec[0], w1 = rec[1];
+    const uint8_t *const max_tx = dav1d_max_txfm_size_for_bs[bs];
+    const int seg_id = (w0 >> 8) & 7;
+    const int lossless = f->frame_hdr->segmentation.lossless[seg_id];
+    b->intra = (w0 >> 7) & 1;
+    b->seg_id = seg_id;
+    b->skip = (w0 >> 11) & 1;
+    b->uvtx = max_tx[f->cur.p.layout];
+    if (b->intra) {
+        if (lossless) b->uvtx = TX_4X4;
+        b->y_mode = (w0 >> 12) & 15;
+        b->tx = (w0 >> 16) & 31;
+        b->y_angle = ((w0 >> 21) & 7) - 3;
+        b->pal_sz[0] = (w0 >> 24) & 15;
+        b->pal_sz[1] = w0 >> 28;
+        b->uv = w1;
+        return 2;
+    }
+
+    b->max_ytx = max_tx[0];
+    if (lossless && !b->skip) b->max_ytx = b->uvtx = TX_4X4;
+    b->filter2d = (w0 >> 12) & 15;
+    b->motion_mode = (w0 >> 16) & 3;
+    b->interintra = (w0 >> 18) & 0xff;
+    b->inter_mode = (w0 >> 26) & 7;
+    b->ref[0] = w0 >> 29;
+    b->mv[0].n = w1;
+    if (!(w0 & (1 << 6))) {
+        b->ref[1] = -1;
+        b->tx_split1 = 0;
+        b->tx_split0 = 0;
+        b->comp_type = COMP_INTER_NONE;
+        return 2;
+    }
+
+    const unsigned w2 = rec[2], w3 = rec[3];
+    b->mv[1].n = w2;
+    b->tx_split1 = w3 & 0xffff;
+    b->tx_split0 = (w3 >> 16) & 0xff;
+    b->comp_type = (w3 >> 24) & 7;
+    b->ref[1] = ((w3 >> 27) & 7) - 1;
+    b->mask_sign = w3 >> 31;
+    if (b->motion_mode != MM_WARP) return 4;
+
+    memcpy(b->matrix, &rec[4], sizeof(b->matrix));
+    return 6;
+}
+
+static inline enum BlockPartition read_block_partition(const uint32_t *const rec,
+                                                       const enum BlockLevel bl)
+{
+    const unsigned bp = (*rec & 63) - bl * N_PARTITIONS;
+    return bp < N_PARTITIONS ? (enum BlockPartition) bp : PARTITION_SPLIT;
+}
+
 static int decode_b(Dav1dTaskContext *const t,
                     const enum BlockLevel bl,
                     const enum BlockSize bs,
@@ -751,8 +870,7 @@ static int decode_b(Dav1dTaskContext *const t,
                     const enum EdgeFlags intra_edge_flags) {
     Dav1dTileState *const ts = t->ts;
     const Dav1dFrameContext *const f = t->f;
-    Av1Block b_mem, *const b = t->frame_thread.pass ?
-        &f->frame_thread.b[t->by * f->b4_stride + t->bx] : &b_mem;
+    Av1Block b_mem, *const b = &b_mem;
     const uint8_t *const b_dim = dav1d_block_dimensions[bs];
     const int bx4 = t->bx & 31, by4 = t->by & 31;
     const int ss_ver = f->cur.p.layout == DAV1D_PIXEL_LAYOUT_I420;
@@ -770,6 +888,7 @@ static int decode_b(Dav1dTaskContext *const t,
         (f->frame_hdr->loopfilter.level_u | f->frame_hdr->loopfilter.level_v);
 
     if (t->frame_thread.pass == 2) {
+        ts->frame_thread[0].b += read_block_record(b, ts->frame_thread[0].b, f, bs);
         if (b->intra) {
             f->bd_fn.recon_b_intra(t, bs, intra_edge_flags, b);
 
@@ -885,9 +1004,6 @@ static int decode_b(Dav1dTaskContext *const t,
     }
 
     const int cw4 = (w4 + ss_hor) >> ss_hor, ch4 = (h4 + ss_ver) >> ss_ver;
-
-    b->bl = bl;
-    b->bp = bp;
 
     const Dav1dSegmentationData *seg = NULL;
 
@@ -1422,6 +1538,9 @@ static int decode_b(Dav1dTaskContext *const t,
         if (t->frame_thread.pass == 1) {
             f->bd_fn.read_coef_blocks(t, bs, b);
             b->filter2d = FILTER_2D_BILINEAR;
+            b->comp_type = COMP_INTER_NONE;
+            b->motion_mode = MM_TRANSLATION;
+            b->interintra = 0;
         } else {
             if (f->bd_fn.recon_b_inter(t, bs, b)) return -1;
         }
@@ -2107,6 +2226,12 @@ static int decode_b(Dav1dTaskContext *const t,
         }
     }
 
+    if (t->frame_thread.pass == 1) {
+        const int rec_sz = write_block_record(ts->frame_thread[1].b, b, bl, bp);
+        assert(rec_sz <= 2 * bw4 * bh4);
+        ts->frame_thread[1].b += rec_sz;
+    }
+
     return 0;
 }
 
@@ -2192,8 +2317,7 @@ static int decode_sb(Dav1dTaskContext *const t, const enum BlockLevel bl,
 
     if (have_h_split && have_v_split) {
         if (t->frame_thread.pass == 2) {
-            const Av1Block *const b = &f->frame_thread.b[t->by * f->b4_stride + t->bx];
-            bp = b->bl == bl ? b->bp : PARTITION_SPLIT;
+            bp = read_block_partition(ts->frame_thread[0].b, bl);
         } else {
             bp = dav1d_msac_decode_symbol_adapt16(&ts->msac, pc,
                                                   dav1d_partition_type_count[bl]);
@@ -2369,8 +2493,8 @@ static int decode_sb(Dav1dTaskContext *const t, const enum BlockLevel bl,
     } else if (have_h_split) {
         unsigned is_split;
         if (t->frame_thread.pass == 2) {
-            const Av1Block *const b = &f->frame_thread.b[t->by * f->b4_stride + t->bx];
-            is_split = b->bl != bl;
+            is_split = read_block_partition(ts->frame_thread[0].b, bl) ==
+                       PARTITION_SPLIT;
         } else {
             is_split = dav1d_msac_decode_bool(&ts->msac,
                            gather_top_partition_prob(pc, bl));
@@ -2397,8 +2521,8 @@ static int decode_sb(Dav1dTaskContext *const t, const enum BlockLevel bl,
         assert(have_v_split);
         unsigned is_split;
         if (t->frame_thread.pass == 2) {
-            const Av1Block *const b = &f->frame_thread.b[t->by * f->b4_stride + t->bx];
-            is_split = b->bl != bl;
+            is_split = read_block_partition(ts->frame_thread[0].b, bl) ==
+                       PARTITION_SPLIT;
         } else {
             is_split = dav1d_msac_decode_bool(&ts->msac,
                            gather_left_partition_prob(pc, bl));
@@ -2490,6 +2614,8 @@ static void setup_tile(Dav1dTileState *const ts,
         ts->frame_thread[p].pal_idx = f->frame_thread.pal_idx ?
             &f->frame_thread.pal_idx[(size_t)tile_start_off * size_mul[1] / 8] :
             NULL;
+        ts->frame_thread[p].b = f->frame_thread.b ?
+            &f->frame_thread.b[tile_start_off >> 3] : NULL;
         ts->frame_thread[p].cbi = f->frame_thread.cbi ?
             &f->frame_thread.cbi[(size_t)tile_start_off * size_mul[0] / 64] :
             NULL;
@@ -3074,9 +3200,10 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
             goto error;
         }
         if (c->n_fc > 1) {
-            dav1d_free(f->frame_thread.b);
-            f->frame_thread.b = dav1d_malloc(ALLOC_BLOCK, sizeof(*f->frame_thread.b) *
-                                             num_sb128 * 32 * 32);
+            // at most 8 bytes per 4x4 block
+            dav1d_free_aligned(f->frame_thread.b);
+            f->frame_thread.b = dav1d_alloc_aligned(ALLOC_BLOCK, (size_t)num_sb128 *
+                                                    32 * 32 * 8, 64);
             if (!f->frame_thread.b) {
                 f->lf.mask_sz = 0;
                 goto error;

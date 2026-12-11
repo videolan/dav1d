@@ -1672,9 +1672,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
                              bw4, bh4, t->bx - 1, t->by - 1, 1 + pl,
                              r[-1][t->bx - 1].mv.mv[0],
                              &f->refp[r[-1][t->bx - 1].ref.ref[0] - 1],
-                             r[-1][t->bx - 1].ref.ref[0] - 1,
-                             t->frame_thread.pass != 2 ? t->tl_4x4_filter :
-                                 f->frame_thread.b[((t->by - 1) * f->b4_stride) + t->bx - 1].filter2d);
+                             r[-1][t->bx - 1].ref.ref[0] - 1, t->tl_4x4_filter);
                     if (res) return res;
                 }
                 v_off = 2 * PXSTRIDE(f->cur.stride[1]);
@@ -1688,9 +1686,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
                              f->cur.stride[1], bw4, bh4, t->bx - 1,
                              t->by, 1 + pl, r[0][t->bx - 1].mv.mv[0],
                              &f->refp[r[0][t->bx - 1].ref.ref[0] - 1],
-                             r[0][t->bx - 1].ref.ref[0] - 1,
-                             t->frame_thread.pass != 2 ? left_filter_2d :
-                                 f->frame_thread.b[(t->by * f->b4_stride) + t->bx - 1].filter2d);
+                             r[0][t->bx - 1].ref.ref[0] - 1, left_filter_2d);
                     if (res) return res;
                 }
                 h_off = 2;
@@ -1703,9 +1699,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
                              f->cur.stride[1], bw4, bh4, t->bx, t->by - 1,
                              1 + pl, r[-1][t->bx].mv.mv[0],
                              &f->refp[r[-1][t->bx].ref.ref[0] - 1],
-                             r[-1][t->bx].ref.ref[0] - 1,
-                             t->frame_thread.pass != 2 ? top_filter_2d :
-                                 f->frame_thread.b[((t->by - 1) * f->b4_stride) + t->bx].filter2d);
+                             r[-1][t->bx].ref.ref[0] - 1, top_filter_2d);
                     if (res) return res;
                 }
                 v_off = 2 * PXSTRIDE(f->cur.stride[1]);
