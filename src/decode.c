@@ -3078,22 +3078,19 @@ int dav1d_decode_frame_init(Dav1dFrameContext *const f) {
             f->frame_thread.cf_sz = cf_sz;
         }
 
-        if (f->frame_hdr->allow_screen_content_tools) {
-            const int pal_idx_sz = num_sb128 * size_mul[1];
-            if (pal_idx_sz != f->frame_thread.pal_idx_sz) {
-                dav1d_free_aligned(f->frame_thread.pal_idx);
+        // The buffer is kept if allow_screen_content_tools is the only thing
+        // that has changed, as it's commonly toggled on a per-frame basis.
+        const int pal_idx_sz = num_sb128 * size_mul[1];
+        if (pal_idx_sz != f->frame_thread.pal_idx_sz) {
+            dav1d_freep_aligned(&f->frame_thread.pal_idx);
+            f->frame_thread.pal_idx_sz = 0;
+            if (f->frame_hdr->allow_screen_content_tools) {
                 f->frame_thread.pal_idx =
                     dav1d_alloc_aligned(ALLOC_PAL, sizeof(*f->frame_thread.pal_idx) *
                                         pal_idx_sz * 128 * 128 / 8, 64);
-                if (!f->frame_thread.pal_idx) {
-                    f->frame_thread.pal_idx_sz = 0;
-                    goto error;
-                }
+                if (!f->frame_thread.pal_idx) goto error;
                 f->frame_thread.pal_idx_sz = pal_idx_sz;
             }
-        } else if (f->frame_thread.pal_idx) {
-            dav1d_freep_aligned(&f->frame_thread.pal_idx);
-            f->frame_thread.pal_idx_sz = 0;
         }
 
         const int b_sz = num_sb128 * block_buf_mul(f);
