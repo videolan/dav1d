@@ -301,7 +301,7 @@ struct Dav1dFrameContext {
         uint8_t (*level[2])[2];
         Av1Filter *mask;
         Av1Restoration *lr_mask;
-        int mask_sz /* w*h */, lr_mask_sz;
+        int mask_sz /* w*h */, lr_mask_sz, level_sz;
         int mask_pass;
         int cdef_buf_plane_sz[2]; /* stride*sbh*4 */
         int cdef_buf_sbh;

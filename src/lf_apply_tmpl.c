@@ -420,11 +420,12 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
         return;
 
     ptrdiff_t uv_off;
-    level_ptr = f->lf.level[1] + f->b4_stride * (sby * sbsz >> ss_ver);
+    const ptrdiff_t uv_b4_stride = f->b4_stride >> ss_hor;
+    level_ptr = f->lf.level[1] + uv_b4_stride * (sby * sbsz >> ss_ver);
     for (uv_off = 0, have_left = 0, x = 0; x < f->sb128w;
          x++, have_left = 1, uv_off += 128 >> ss_hor, level_ptr += 32 >> ss_hor)
     {
-        filter_plane_cols_uv(f, have_left, level_ptr, f->b4_stride,
+        filter_plane_cols_uv(f, have_left, level_ptr, uv_b4_stride,
                              lflvl[x].filter_uv[0],
                              &p[1][uv_off], &p[2][uv_off], f->cur.stride[1],
                              (imin(32, f->w4 - x * 32) + ss_hor) >> ss_hor,
@@ -459,11 +460,12 @@ void bytefn(dav1d_loopfilter_sbrow_rows)(const Dav1dFrameContext *const f,
         return;
 
     ptrdiff_t uv_off;
-    level_ptr = f->lf.level[1] + f->b4_stride * (sby * sbsz >> ss_ver);
+    const ptrdiff_t uv_b4_stride = f->b4_stride >> ss_hor;
+    level_ptr = f->lf.level[1] + uv_b4_stride * (sby * sbsz >> ss_ver);
     for (uv_off = 0, x = 0; x < f->sb128w;
          x++, uv_off += 128 >> ss_hor, level_ptr += 32 >> ss_hor)
     {
-        filter_plane_rows_uv(f, have_top, level_ptr, f->b4_stride,
+        filter_plane_rows_uv(f, have_top, level_ptr, uv_b4_stride,
                              lflvl[x].filter_uv[1],
                              &p[1][uv_off], &p[2][uv_off], f->cur.stride[1],
                              (imin(32, f->w4 - x * 32) + ss_hor) >> ss_hor,

@@ -326,10 +326,11 @@ void dav1d_create_lf_mask_intra(const Dav1dLfMaskDSPContext* dsp,
     const int cbx4 = bx4 >> ss_hor;
     const int cby4 = by4 >> ss_ver;
 
+    const ptrdiff_t uv_b4_stride = b4_stride >> ss_hor;
     uint8_t (*level_cache_ptr)[2] =
-        level_cache[1] + (by >> ss_ver) * b4_stride + (bx >> ss_hor);
+        level_cache[1] + (by >> ss_ver) * uv_b4_stride + (bx >> ss_hor);
 
-    dsp->fill_levelcache_block(level_cache_ptr, b4_stride, cbw4, cbh4,
+    dsp->fill_levelcache_block(level_cache_ptr, uv_b4_stride, cbw4, cbh4,
                                filter_level[2][0][0], filter_level[3][0][0]);
     mask_edges_chroma(lflvl->filter_uv, cby4, cbx4, cbw4, cbh4, 0, uvtx,
                       auv, luv, ss_hor, ss_ver);
@@ -391,10 +392,11 @@ void dav1d_create_lf_mask_inter(Dav1dTaskContext *const t,
     const int cbx4 = bx4 >> ss_hor;
     const int cby4 = by4 >> ss_ver;
 
+    const ptrdiff_t uv_b4_stride = b4_stride >> ss_hor;
     uint8_t (*level_cache_ptr)[2] =
-        level_cache[1] + (by >> ss_ver) * b4_stride + (bx >> ss_hor);
+        level_cache[1] + (by >> ss_ver) * uv_b4_stride + (bx >> ss_hor);
 
-    dsp->fill_levelcache_block(level_cache_ptr, b4_stride, cbw4, cbh4,
+    dsp->fill_levelcache_block(level_cache_ptr, uv_b4_stride, cbw4, cbh4,
                                filter_level[2][0][0], filter_level[3][0][0]);
     mask_edges_chroma(lflvl->filter_uv, cby4, cbx4, cbw4, cbh4, skip, uvtx,
                       auv, luv, ss_hor, ss_ver);
