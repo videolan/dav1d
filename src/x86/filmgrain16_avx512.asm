@@ -30,7 +30,8 @@
 %if ARCH_X86_64
 
 SECTION_RODATA 16
-scale_mask:    db -1, -1,  0, -1, -1, -1,  4, -1, -1, -1,  8, -1, -1, -1, 12, -1
+interp_x:              db  2,  2, 18, 18, 34, 34, 50, 50
+                       db  4,  4, 20, 20, 36, 36, 52, 52
 scale_shift:           dw   7,   7,   6,   6,   5,   5,   4,   4
 pw_27_17_17_27:        dw 108,  68,  68, 108,  27,  17,  17,  27
 pw_23_22:              dw  92,  88,   0, 128,  23,  22,   0,  32
@@ -48,13 +49,56 @@ scale_rnd:             dd 64
 uv_offset_mul:         dd 256
                        dd 1024
 pb_8_9_0_1:            db 8, 9, 0, 1
+interp_frac:   times 2 dw 3    ; (1 << shift) - 1
+               times 2 dw 15
+interp_mul:    times 2 db 255, 4  ; 255, 1 << shift
+               times 2 db 255, 16
+pw_256:        times 2 dw 256
+interp_rnd:    times 2 dw 8192 ; 1 << (15 - shift)
+               times 2 dw 2048
 
 cextern pb_0to63
 
 SECTION .text
 
+; For highbd, generate_scaling() only produces the 256-entry table (see
+; no_interp_scaling()), and we do its interpolation at runtime:
+;   shift = bpc - 8, x = px >> shift, frac = px & ((1 << shift) - 1)
+;   scaling[px] = (lut[x] * ((1 << shift) - frac) +
+;                  lut[min(x + 1, 255)] * frac + (1 << shift >> 1)) >> shift
+; where lut[] is the 256-entry table, held in m21-m24.
+
+%macro SCALING_INIT 1 ; %1 = is_12bpc
+    vpbroadcastq    m25, [base+interp_x+%1*8]
+    vpbroadcastd     m6, [base+interp_mul+%1*4]
+    vpbroadcastd     m7, [base+interp_frac+%1*4]
+    vpbroadcastd    m14, [base+pw_256]
+    vpbroadcastd    m15, [base+interp_rnd+%1*4]
+    mova            m21, [scalingq+64*0]
+    mova            m22, [scalingq+64*1]
+    mova            m23, [scalingq+64*2]
+    mova            m24, [scalingq+64*3]
+%endmacro
+
+%macro SCALING_LOOKUP 4 ; %1 = dst, %2 = src, %3 = tmp, %4 = frac
+    vpmultishiftqb  m%1, m25, m%2       ; x, x
+%if %2 != %4
+    mova            m%4, m%2
+%endif
+    vpternlogd      m%4,  m7, m14, 0xEA ; frac | 1 << 8
+    paddusb         m%1, m14            ; x, min(x + 1, 255)
+    pmaddubsw       m%4,  m6, m%4       ; frac * 255 + (1 << shift)
+    vpmovb2m         k5, m%1            ; = (1 << shift) - frac, frac
+    mova            m%3, m%1
+    vpermi2b        m%1, m21, m22       ; lut[  0..127]
+    vpermi2b        m%3, m23, m24       ; lut[128..255]
+    vmovdqu8    m%1{k5}, m%3
+    pmaddubsw       m%1, m%4
+    pmulhrsw        m%1, m15
+%endmacro
+
 INIT_ZMM avx512icl
-cglobal fgy_32x32xn_16bpc, 6, 15, 21, dst, src, stride, fg_data, w, scaling, \
+cglobal fgy_32x32xn_16bpc, 6, 15, 26, dst, src, stride, fg_data, w, scaling, \
                                       grain_lut, offx, sby, see, offy, src_bak
 %define base r11-fg_min
     lea             r11, [fg_min]
@@ -62,20 +106,17 @@ cglobal fgy_32x32xn_16bpc, 6, 15, 21, dst, src, stride, fg_data, w, scaling, \
     mov             r9d, [fg_dataq+FGData.clip_to_restricted_range]
     mov             r7d, [fg_dataq+FGData.scaling_shift]
     mov            sbyd, sbym
-    vpbroadcastd     m6, r9m
     shr             r6d, 11     ; is_12bpc
-    vbroadcasti32x4  m7, [base+scale_mask]
+    SCALING_INIT     r6
     shlx           r10d, r9d, r6d
     vpbroadcastd    m10, [base+scale_shift+r7*4-32]
     lea             r9d, [r6+r9*4]
     vpbroadcastd     m8, [base+fg_min+r10*4]
     kxnorw           k1, k1, k1 ; 0xffff
     vpbroadcastd     m9, [base+fg_max+r9*4]
-    mov             r12, 0xeeeeeeeeeeeeeeee
     vpbroadcastd    m19, [base+scale_rnd+r6*4]
     kshiftrb         k2, k1, 4  ; 0xf
     vpbroadcastq   xm20, [base+pw_27_17_17_27+r6*8]
-    kmovq            k3, r12
     vpbroadcastd    m11, [base+scale_shift+r6*8+4]
     test           sbyd, sbyd
     setnz           r7b
@@ -323,20 +364,8 @@ ALIGN function_align
 .add_noise:
     mova             m0, [srcq+strideq*0]
     mova             m1, [srcq+strideq*1]
-    kmovw            k4, k1
-    pand            m16, m6, m0
-    psrld            m3, m0, 16
-    vpgatherdd   m2{k4}, [scalingq+m16]
-    vpcmpud          k4, m3, m6, 2 ; px <= bdmax
-    vpgatherdd  m16{k4}, [scalingq+m3]
-    kmovw            k4, k1
-    pand            m17, m6, m1
-    vpgatherdd   m3{k4}, [scalingq+m17]
-    vpshufb      m2{k3}, m16, m7
-    psrld           m16, m1, 16
-    vpcmpud          k4, m16, m6, 2
-    vpgatherdd  m17{k4}, [scalingq+m16]
-    vpshufb      m3{k3}, m17, m7
+    SCALING_LOOKUP    2, 0, 16, 17
+    SCALING_LOOKUP    3, 1, 16, 17
     vpsllvw          m2, m10
     vpsllvw          m3, m10
     pmulhrsw         m4, m2
@@ -355,7 +384,7 @@ ALIGN function_align
     ret
 
 %macro FGUV_FN 3 ; name, ss_hor, ss_ver
-cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling, \
+cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 27+2*%2, dst, src, stride, fg_data, w, scaling, \
                                            grain_lut, h, sby, luma, lstride, uv_pl, is_id
 %define base r12-fg_min
     lea             r12, [fg_min]
@@ -364,23 +393,20 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
     mov             r6d, [fg_dataq+FGData.clip_to_restricted_range]
     mov            r11d, is_idm
     kxnorw           k1, k1, k1          ; 0xffff
-    vpbroadcastd     m5, r13m
-    mov             r13, 0xeeeeeeeeeeeeeeee
-    vbroadcasti32x4  m6, [base+scale_mask]
+    vpbroadcastw     m4, r13m
     shr             r9d, 11              ; is_12bpc
-    vpbroadcastd     m7, [base+scale_shift+r7*4-32]
+    SCALING_INIT     r9
+    vpbroadcastd    m26, [base+scale_shift+r7*4-32]
     shlx           r10d, r6d, r9d
     mov            sbyd, sbym
     shlx            r6d, r6d, r11d
     vpbroadcastd     m8, [base+fg_min+r10*4]
     lea             r6d, [r9+r6*2]
     vpbroadcastd     m9, [base+fg_max+r6*4]
-    kmovq            k2, r13
     vpbroadcastd    m20, [base+scale_rnd+r9*4]
-    packssdw         m4, m5, m5
-    vpbroadcastd    m21, [base+scale_shift+r9*8+4]
+    vpbroadcastd     m5, [base+scale_shift+r9*8+4]
 %if %2
-    mova            m12, [pb_0to63] ; pw_even
+    mova            m27, [pb_0to63] ; pw_even
     mov            r13d, 0x0101
     vpbroadcastq    m10, [base+pw_23_22+r9*8]
     kmovw            k3, r13d
@@ -391,7 +417,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
     vpbroadcastd    m11, [base+pw_27_17_17_27+r9*8+4]
     vmovdqu16   m11{k1}, m16
 %endif
-    psrlw           m13, m12, 8          ; pw_odd
+    psrlw           m28, m27, 8          ; pw_odd
 %else
     vpbroadcastq    m10, [base+pw_27_17_17_27+r9*8]
     kshiftrb         k3, k1, 7           ; 0x01
@@ -412,10 +438,10 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
     mov             r6d, r11m
     vpbroadcastd     m0, [base+uv_offset_mul+r9*4]
     vpbroadcastd     m1, [base+pb_8_9_0_1]
-    vpbroadcastd    m14, [fg_dataq+FGData.uv_offset+r6*4]
-    vbroadcasti32x4 m15, [fg_dataq+FGData.uv_mult+r6*4]
-    pmaddwd         m14, m0
-    pshufb          m15, m1 ; { uv_luma_mult, uv_mult }
+    vpbroadcastd    m12, [fg_dataq+FGData.uv_offset+r6*4]
+    vbroadcasti32x4 m13, [fg_dataq+FGData.uv_mult+r6*4]
+    pmaddwd         m12, m0
+    pshufb          m13, m1 ; { uv_luma_mult, uv_mult }
 %endif
     test            [fg_dataq+FGData.overlap_flag], r7b
     jnz %%v_overlap
@@ -521,7 +547,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
     vpdpwssd        m17, m16, m10
     psrad           m17, 1
     packssdw        m17, m17
-    vpsravw         m17, m21
+    vpsravw         m17, m5
 %else
     movu            m18, [grain_lutq+offxyq*2+82*0]
     movu            m19, [grain_lutq+offxyq*2+82*2]
@@ -533,7 +559,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
     vpdpwssd       xm17, xm16, xm10
     psrad          xm17, 1
     packssdw       xm17, xm17
-    vpsravw        xm17, xm21
+    vpsravw        xm17, xm5
 %endif
     vmovdqa32   m18{k3}, m17
     vpshufd     m19{k3}, m17, q0321
@@ -716,7 +742,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
 %endif
     psrad            m0, 1
     packssdw         m0, m16
-    vpsravw          m0, m21
+    vpsravw          m0, m5
     vmovdqa32   m18{k3}, m0
     vpshufd     m19{k3}, m0, q0321
 %if %3
@@ -752,7 +778,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 22, dst, src, stride, fg_data, w, scaling
     psrad          xm16, 1
     psrad          xm17, 1
     packssdw       xm16, xm17
-    vpsravw        xm16, xm21
+    vpsravw        xm16, xm5
     vpshuflw    m19{k4}, m16, q1302
     punpckhqdq     xm16, xm16
     vpshuflw     m2{k4}, m16, q3120
@@ -780,7 +806,7 @@ ALIGN function_align
     psrad          ym16, 1
     psrad          ym17, 1
     packssdw       ym16, ym17
-    vpsravw     m18{k1}, m16, m21
+    vpsravw     m18{k1}, m16, m5
 %elif %2
     mova            m18, m20
     vpdpwssd        m18, m16, m11
@@ -789,7 +815,7 @@ ALIGN function_align
     psrad           m18, 1
     psrad           m16, 1
     packssdw        m18, m16
-    vpsravw         m18, m21
+    vpsravw         m18, m5
 %else
     mova            m16, m20
     vpdpwssd        m16, m1, m11
@@ -802,8 +828,8 @@ ALIGN function_align
     REPX   {psrad x, 1}, m16, m17, m18, m19
     packssdw        m18, m16
     packssdw        m19, m17
-    vpsravw         m18, m21
-    vpsravw         m19, m21
+    vpsravw         m18, m5
+    vpsravw         m19, m5
 %endif
 %%add_noise:
 %if %2
@@ -812,12 +838,12 @@ ALIGN function_align
     lea           lumaq, [lumaq+lstrideq*(2<<%3)]
     mova             m3, [lumaq+lstrideq*(0<<%3)]
     mova             m1, [lumaq+lstrideq*(1<<%3)]
-    mova            m16, m12
+    mova            m16, m27
     vpermi2w        m16, m2, m0
-    vpermt2w         m2, m13, m0
-    mova            m17, m12
+    vpermt2w         m2, m28, m0
+    mova            m17, m27
     vpermi2w        m17, m3, m1
-    vpermt2w         m3, m13, m1
+    vpermt2w         m3, m28, m1
     pavgw            m2, m16
     pavgw            m3, m17
 %elif %1
@@ -833,11 +859,11 @@ ALIGN function_align
 %endif
 %if %1
     punpckhwd       m17, m2, m16
-    mova             m0, m14
-    vpdpwssd         m0, m17, m15
+    mova             m0, m12
+    vpdpwssd         m0, m17, m13
     punpcklwd       m17, m2, m16
-    mova             m2, m14
-    vpdpwssd         m2, m17, m15
+    mova             m2, m12
+    vpdpwssd         m2, m17, m13
 %endif
 %if %2
     mova           ym17, [srcq+strideq*0]
@@ -850,11 +876,11 @@ ALIGN function_align
     psrad            m2, 6
     packusdw         m2, m0
     punpckhwd        m0, m3, m17
-    mova             m1, m14
-    vpdpwssd         m1, m15, m0
+    mova             m1, m12
+    vpdpwssd         m1, m13, m0
     punpcklwd        m0, m3, m17
-    mova             m3, m14
-    vpdpwssd         m3, m15, m0
+    mova             m3, m12
+    vpdpwssd         m3, m13, m0
     psrad            m1, 6
     psrad            m3, 6
     packusdw         m3, m1
@@ -863,24 +889,12 @@ ALIGN function_align
 
 .add_noise_main:
     ; scaling[luma_src]
-    kmovw            k5, k1
-    pand             m1, m5, m2
-    vpgatherdd   m0{k5}, [scalingq+m1]
-    kmovw            k5, k1
-    psrld            m2, 16
-    vpgatherdd   m1{k5}, [scalingq+m2]
-    vpshufb      m0{k2}, m1, m6
-    kmovw            k5, k1
-    psrld            m1, m3, 16
-    vpgatherdd   m2{k5}, [scalingq+m1]
-    kmovw            k5, k1
-    pand             m3, m5
-    vpgatherdd   m1{k5}, [scalingq+m3]
-    vpshufb      m1{k2}, m2, m6
+    SCALING_LOOKUP    0, 2, 1, 2
+    SCALING_LOOKUP    1, 3, 2, 3
 
     ; noise = round2(scaling[luma_src] * grain, scaling_shift)
-    vpsllvw          m0, m7
-    vpsllvw          m1, m7
+    vpsllvw          m0, m26
+    vpsllvw          m1, m26
     pmulhrsw        m18, m0
     pmulhrsw        m19, m1
     add      grain_lutq, 82*(4<<%2)
@@ -905,12 +919,9 @@ ALIGN function_align
     lea            dstq, [dstq+strideq*2]
     ret
 %else
-%if %2
-    pand             m2, m4
-    pand             m3, m4
-%else
-    pand             m2, m4, [lumaq+lstrideq*0]
-    pand             m3, m4, [lumaq+lstrideq*1]
+%if %2 == 0
+    mova             m2, [lumaq+lstrideq*0]
+    mova             m3, [lumaq+lstrideq*1]
 %endif
     jmp .add_noise_main
 %endif

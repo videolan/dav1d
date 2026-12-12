@@ -156,7 +156,8 @@ static void check_fgy_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
     if (check_func(dsp->fgy_32x32xn, "fgy_32x32xn_%dbpc", BITDEPTH)) {
         ALIGN_STK_16(Dav1dFilmGrainData, fg_data, 16,);
         ALIGN_STK_16(entry, grain_lut, GRAIN_HEIGHT + 1,[GRAIN_WIDTH]);
-        ALIGN_STK_64(uint8_t, scaling, SCALING_SIZE,);
+        ALIGN_STK_64(uint8_t, c_scaling, SCALING_SIZE,);
+        ALIGN_STK_64(uint8_t, a_scaling, SCALING_SIZE,);
         fg_data[0].seed = rnd() & 0xFFFF;
 
 #if BITDEPTH == 16
@@ -181,7 +182,10 @@ static void check_fgy_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
             fg_data[0].y_points[n][1] = rnd() & 0xff;
         }
         generate_scaling(bitdepth_from_max(bitdepth_max), fg_data[0].y_points,
-                         fg_data[0].num_y_points, scaling);
+                         fg_data[0].num_y_points, c_scaling, 0);
+        generate_scaling(bitdepth_from_max(bitdepth_max), fg_data[0].y_points,
+                         fg_data[0].num_y_points, a_scaling,
+                         no_interp_scaling());
 
         fg_data[0].clip_to_restricted_range = rnd() & 1;
         fg_data[0].scaling_shift = (rnd() & 3) + 8;
@@ -219,9 +223,9 @@ static void check_fgy_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
 
                 CLEAR_PIXEL_RECT(c_dst);
                 CLEAR_PIXEL_RECT(a_dst);
-                call_ref(c_dst, src, stride, fg_data, w, scaling, grain_lut, h,
+                call_ref(c_dst, src, stride, fg_data, w, c_scaling, grain_lut, h,
                          row_num HIGHBD_TAIL_SUFFIX);
-                call_new(a_dst, src, stride, fg_data, w, scaling, grain_lut, h,
+                call_new(a_dst, src, stride, fg_data, w, a_scaling, grain_lut, h,
                          row_num HIGHBD_TAIL_SUFFIX);
 
                 checkasm_check_pixel_padded_align(c_dst, stride, a_dst, stride,
@@ -234,7 +238,7 @@ static void check_fgy_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
             for (int x = 0; x < 128; x++)
                 src[y * PXSTRIDE(stride) + x] &= bitdepth_max;
         }
-        bench_new(a_dst, src, stride, fg_data, 64, scaling, grain_lut, 32,
+        bench_new(a_dst, src, stride, fg_data, 64, a_scaling, grain_lut, 32,
                   1 HIGHBD_TAIL_SUFFIX);
     }
 
@@ -268,7 +272,8 @@ static void check_fguv_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
             {
                 ALIGN_STK_16(Dav1dFilmGrainData, fg_data, 1,);
                 ALIGN_STK_16(entry, grain_lut, 2,[GRAIN_HEIGHT + 1][GRAIN_WIDTH]);
-                ALIGN_STK_64(uint8_t, scaling, SCALING_SIZE,);
+                ALIGN_STK_64(uint8_t, c_scaling, SCALING_SIZE,);
+                ALIGN_STK_64(uint8_t, a_scaling, SCALING_SIZE,);
 
                 fg_data[0].seed = rnd() & 0xFFFF;
 
@@ -302,7 +307,10 @@ static void check_fguv_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
                         fg_data[0].y_points[n][1] = rnd() & 0xff;
                     }
                     generate_scaling(bitdepth_from_max(bitdepth_max), fg_data[0].y_points,
-                                     fg_data[0].num_y_points, scaling);
+                                     fg_data[0].num_y_points, c_scaling, 0);
+                    generate_scaling(bitdepth_from_max(bitdepth_max), fg_data[0].y_points,
+                                     fg_data[0].num_y_points, a_scaling,
+                                     no_interp_scaling());
                 } else {
                     fg_data[0].num_uv_points[uv_pl] = 2 + (rnd() % 9);
                     const int pad = 0xff / fg_data[0].num_uv_points[uv_pl];
@@ -312,7 +320,10 @@ static void check_fguv_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
                         fg_data[0].uv_points[uv_pl][n][1] = rnd() & 0xff;
                     }
                     generate_scaling(bitdepth_from_max(bitdepth_max), fg_data[0].uv_points[uv_pl],
-                                     fg_data[0].num_uv_points[uv_pl], scaling);
+                                     fg_data[0].num_uv_points[uv_pl], c_scaling, 0);
+                    generate_scaling(bitdepth_from_max(bitdepth_max), fg_data[0].uv_points[uv_pl],
+                                     fg_data[0].num_uv_points[uv_pl], a_scaling,
+                                     no_interp_scaling());
 
                     fg_data[0].uv_mult[uv_pl] = (rnd() & 0xff) - 128;
                     fg_data[0].uv_luma_mult[uv_pl] = (rnd() & 0xff) - 128;
@@ -360,9 +371,9 @@ static void check_fguv_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
 
                         CLEAR_PIXEL_RECT(c_dst);
                         CLEAR_PIXEL_RECT(a_dst);
-                        call_ref(c_dst, src, stride, fg_data, w, scaling, grain_lut[1], h,
+                        call_ref(c_dst, src, stride, fg_data, w, c_scaling, grain_lut[1], h,
                                  row_num, luma_src, lstride, uv_pl, is_identity HIGHBD_TAIL_SUFFIX);
-                        call_new(a_dst, src, stride, fg_data, w, scaling, grain_lut[1], h,
+                        call_new(a_dst, src, stride, fg_data, w, a_scaling, grain_lut[1], h,
                                  row_num, luma_src, lstride, uv_pl, is_identity HIGHBD_TAIL_SUFFIX);
 
                         checkasm_check_pixel_padded_align(c_dst, stride,
@@ -380,7 +391,7 @@ static void check_fguv_sbrow(const Dav1dFilmGrainDSPContext *const dsp) {
                         luma_src[y * PXSTRIDE(lstride) + x] &= bitdepth_max;
                     }
                 }
-                bench_new(a_dst, src, stride, fg_data, 64 >> ss_x, scaling, grain_lut[1], 32 >> ss_y,
+                bench_new(a_dst, src, stride, fg_data, 64 >> ss_x, a_scaling, grain_lut[1], 32 >> ss_y,
                           1, luma_src, lstride, uv_pl, is_identity HIGHBD_TAIL_SUFFIX);
             }
         }

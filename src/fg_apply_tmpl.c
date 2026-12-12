@@ -36,19 +36,30 @@
 #include "common/intops.h"
 #include "common/bitdepth.h"
 
+#include "src/cpu.h"
 #include "src/fg_apply.h"
+
+// For highbd only, whether the film grain DSP functions should take the
+// full LUT (0) or interpolate the 256-byte LUT themselves (1)
+static inline int no_interp_scaling(void) {
+#if BITDEPTH != 8 && HAVE_ASM && ARCH_X86_64
+    return !!(dav1d_get_cpu_flags() & DAV1D_X86_CPU_FLAG_AVX512ICL);
+#else
+    return 0;
+#endif
+}
 
 static void generate_scaling(const int bitdepth,
                              const uint8_t points[][2], const int num,
-                             uint8_t scaling[SCALING_SIZE])
+                             uint8_t scaling[SCALING_SIZE], const int no_interp)
 {
 #if BITDEPTH == 8
     const int shift_x = 0;
     const int scaling_size = SCALING_SIZE;
 #else
     assert(bitdepth > 8);
-    const int shift_x = bitdepth - 8;
-    const int scaling_size = 1 << bitdepth;
+    const int shift_x = no_interp ? 0 : bitdepth - 8;
+    const int scaling_size = no_interp ? 256 : 1 << bitdepth;
 #endif
 
     if (num == 0) {
@@ -80,6 +91,7 @@ static void generate_scaling(const int bitdepth,
     memset(&scaling[n], points[num - 1][1], scaling_size - n);
 
 #if BITDEPTH != 8
+    if (no_interp) return;
     const int pad = 1 << shift_x, rnd = pad >> 1;
     for (int i = 0; i < num - 1; i++) {
         const int bx = points[i][0] << shift_x;
@@ -118,12 +130,13 @@ void bitfn(dav1d_prep_grain)(const Dav1dFilmGrainDSPContext *const dsp,
                                                  data, 1 HIGHBD_TAIL_SUFFIX);
 
     // Generate scaling LUTs as needed
+    const int no_interp = no_interp_scaling();
     if (data->num_y_points || data->chroma_scaling_from_luma)
-        generate_scaling(in->p.bpc, data->y_points, data->num_y_points, scaling[0]);
+        generate_scaling(in->p.bpc, data->y_points, data->num_y_points, scaling[0], no_interp);
     if (data->num_uv_points[0])
-        generate_scaling(in->p.bpc, data->uv_points[0], data->num_uv_points[0], scaling[1]);
+        generate_scaling(in->p.bpc, data->uv_points[0], data->num_uv_points[0], scaling[1], no_interp);
     if (data->num_uv_points[1])
-        generate_scaling(in->p.bpc, data->uv_points[1], data->num_uv_points[1], scaling[2]);
+        generate_scaling(in->p.bpc, data->uv_points[1], data->num_uv_points[1], scaling[2], no_interp);
 
     // Copy over the non-modified planes
     assert(out->stride[0] == in->stride[0]);
@@ -227,7 +240,7 @@ void bitfn(dav1d_apply_grain)(const Dav1dFilmGrainDSPContext *const dsp,
                               const Dav1dPicture *const in)
 {
     ALIGN_STK_16(entry, grain_lut, 3,[GRAIN_HEIGHT + 1][GRAIN_WIDTH]);
-#if ARCH_X86_64 && BITDEPTH == 8
+#if ARCH_X86_64
     ALIGN_STK_64(uint8_t, scaling, 3,[SCALING_SIZE]);
 #else
     uint8_t scaling[3][SCALING_SIZE];
