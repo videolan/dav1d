@@ -260,8 +260,8 @@ enum MotionMode {
 #define QINDEX_RANGE 256
 
 typedef struct Av1Block {
-    uint8_t bl, bs, bp;
-    uint8_t intra, seg_id, skip_mode, skip, uvtx;
+    uint8_t bl, bp;
+    uint8_t intra, seg_id, skip, uvtx;
     union {
         struct {
             uint8_t y_mode, uv_mode, tx, pal_sz[2];
@@ -278,7 +278,7 @@ typedef struct Av1Block {
                     int16_t matrix[4];
                 };
             };
-            uint8_t comp_type, inter_mode, motion_mode, drl_idx;
+            uint8_t comp_type, inter_mode, motion_mode;
             int8_t ref[2];
             uint8_t max_ytx, filter2d, interintra_type, tx_split0;
             uint16_t tx_split1;

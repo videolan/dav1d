@@ -888,7 +888,6 @@ static int decode_b(Dav1dTaskContext *const t,
 
     b->bl = bl;
     b->bp = bp;
-    b->bs = bs;
 
     const Dav1dSegmentationData *seg = NULL;
 
@@ -949,21 +948,20 @@ static int decode_b(Dav1dTaskContext *const t,
         b->seg_id = 0;
     }
 
-    // skip_mode
+    int skip_mode;
     if ((!seg || (!seg->globalmv && seg->ref == -1 && !seg->skip)) &&
         f->frame_hdr->skip_mode_enabled && imin(bw4, bh4) > 1)
     {
         const int smctx = t->a->skip_mode[bx4] + t->l.skip_mode[by4];
-        b->skip_mode = dav1d_msac_decode_bool_adapt(&ts->msac,
-                           ts->cdf.m.skip_mode[smctx]);
+        skip_mode = dav1d_msac_decode_bool_adapt(&ts->msac,
+                        ts->cdf.m.skip_mode[smctx]);
         if (DEBUG_BLOCK_INFO)
-            printf("Post-skipmode[%d]: r=%d\n", b->skip_mode, ts->msac.rng);
+            printf("Post-skipmode[%d]: r=%d\n", skip_mode, ts->msac.rng);
     } else {
-        b->skip_mode = 0;
+        skip_mode = 0;
     }
 
-    // skip
-    if (b->skip_mode || (seg && seg->skip)) {
+    if (skip_mode || (seg && seg->skip)) {
         b->skip = 1;
     } else {
         const int sctx = t->a->skip[bx4] + t->l.skip[by4];
@@ -1106,7 +1104,7 @@ static int decode_b(Dav1dTaskContext *const t,
         }
     }
 
-    if (b->skip_mode) {
+    if (skip_mode) {
         b->intra = 0;
     } else if (IS_INTER_OR_SWITCH(f->frame_hdr)) {
         if (seg && (seg->ref >= 0 || seg->globalmv)) {
@@ -1452,7 +1450,7 @@ static int decode_b(Dav1dTaskContext *const t,
         // inter-specific mode/mv coding
         int is_comp, has_subpel_filter;
 
-        if (b->skip_mode) {
+        if (skip_mode) {
             is_comp = 1;
         } else if ((!seg || (seg->ref == -1 && !seg->globalmv && !seg->skip)) &&
                    f->frame_hdr->switchable_comp_refs && imin(bw4, bh4) > 1)
@@ -1467,12 +1465,11 @@ static int decode_b(Dav1dTaskContext *const t,
             is_comp = 0;
         }
 
-        if (b->skip_mode) {
+        if (skip_mode) {
             b->ref[0] = f->frame_hdr->skip_mode_refs[0];
             b->ref[1] = f->frame_hdr->skip_mode_refs[1];
             b->comp_type = COMP_INTER_AVG;
             b->inter_mode = NEARESTMV_NEARESTMV;
-            b->drl_idx = NEAREST_DRL;
             has_subpel_filter = 0;
 
             refmvs_candidate mvstack[8];
@@ -1568,44 +1565,44 @@ static int decode_b(Dav1dTaskContext *const t,
                        b->inter_mode, ctx, n_mvs, ts->msac.rng);
 
             const uint8_t *const im = dav1d_comp_inter_pred_modes[b->inter_mode];
-            b->drl_idx = NEAREST_DRL;
+            int drl_idx = NEAREST_DRL;
             if (b->inter_mode == NEWMV_NEWMV) {
                 if (n_mvs > 1) { // NEARER, NEAR or NEARISH
                     const int drl_ctx_v1 = get_drl_context(mvstack, 0);
-                    b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                      ts->cdf.m.drl_bit[drl_ctx_v1]);
-                    if (b->drl_idx == NEARER_DRL && n_mvs > 2) {
+                    drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                   ts->cdf.m.drl_bit[drl_ctx_v1]);
+                    if (drl_idx == NEARER_DRL && n_mvs > 2) {
                         const int drl_ctx_v2 = get_drl_context(mvstack, 1);
-                        b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                          ts->cdf.m.drl_bit[drl_ctx_v2]);
+                        drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                       ts->cdf.m.drl_bit[drl_ctx_v2]);
                     }
                     if (DEBUG_BLOCK_INFO)
                         printf("Post-drlidx[%d,n_mvs=%d]: r=%d\n",
-                               b->drl_idx, n_mvs, ts->msac.rng);
+                               drl_idx, n_mvs, ts->msac.rng);
                 }
             } else if (im[0] == NEARMV || im[1] == NEARMV) {
-                b->drl_idx = NEARER_DRL;
+                drl_idx = NEARER_DRL;
                 if (n_mvs > 2) { // NEAR or NEARISH
                     const int drl_ctx_v2 = get_drl_context(mvstack, 1);
-                    b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                      ts->cdf.m.drl_bit[drl_ctx_v2]);
-                    if (b->drl_idx == NEAR_DRL && n_mvs > 3) {
+                    drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                   ts->cdf.m.drl_bit[drl_ctx_v2]);
+                    if (drl_idx == NEAR_DRL && n_mvs > 3) {
                         const int drl_ctx_v3 = get_drl_context(mvstack, 2);
-                        b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                          ts->cdf.m.drl_bit[drl_ctx_v3]);
+                        drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                       ts->cdf.m.drl_bit[drl_ctx_v3]);
                     }
                     if (DEBUG_BLOCK_INFO)
                         printf("Post-drlidx[%d,n_mvs=%d]: r=%d\n",
-                               b->drl_idx, n_mvs, ts->msac.rng);
+                               drl_idx, n_mvs, ts->msac.rng);
                 }
             }
-            assert(b->drl_idx >= NEAREST_DRL && b->drl_idx <= NEARISH_DRL);
+            assert(drl_idx >= NEAREST_DRL && drl_idx <= NEARISH_DRL);
 
 #define assign_comp_mv(idx) \
             switch (im[idx]) { \
             case NEARMV: \
             case NEARESTMV: \
-                b->mv[idx] = mvstack[b->drl_idx].mv.mv[idx]; \
+                b->mv[idx] = mvstack[drl_idx].mv.mv[idx]; \
                 fix_mv_precision(f->frame_hdr, &b->mv[idx]); \
                 break; \
             case GLOBALMV: \
@@ -1615,7 +1612,7 @@ static int decode_b(Dav1dTaskContext *const t,
                                         t->bx, t->by, bw4, bh4, f->frame_hdr); \
                 break; \
             case NEWMV: \
-                b->mv[idx] = mvstack[b->drl_idx].mv.mv[idx]; \
+                b->mv[idx] = mvstack[drl_idx].mv.mv[idx]; \
                 const int mv_prec = f->frame_hdr->hp - f->frame_hdr->force_integer_mv; \
                 read_mv_residual(ts, &b->mv[idx], mv_prec); \
                 break; \
@@ -1729,7 +1726,7 @@ static int decode_b(Dav1dTaskContext *const t,
             b->ref[1] = -1;
 
             refmvs_candidate mvstack[8];
-            int n_mvs, ctx;
+            int n_mvs, ctx, drl_idx = NEAREST_DRL;
             dav1d_refmvs_find(&t->rt, mvstack, &n_mvs, &ctx,
                               (union refmvs_refpair) { .ref = { b->ref[0] + 1, -1 }},
                               bs, intra_edge_flags, t->by, t->bx);
@@ -1754,57 +1751,55 @@ static int decode_b(Dav1dTaskContext *const t,
                             ts->cdf.m.refmv_mode[(ctx >> 4) & 15]))
                     { // NEAREST, NEARER, NEAR or NEARISH
                         b->inter_mode = NEARMV;
-                        b->drl_idx = NEARER_DRL;
+                        drl_idx = NEARER_DRL;
                         if (n_mvs > 2) { // NEARER, NEAR or NEARISH
                             const int drl_ctx_v2 = get_drl_context(mvstack, 1);
-                            b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                              ts->cdf.m.drl_bit[drl_ctx_v2]);
-                            if (b->drl_idx == NEAR_DRL && n_mvs > 3) { // NEAR or NEARISH
+                            drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                           ts->cdf.m.drl_bit[drl_ctx_v2]);
+                            if (drl_idx == NEAR_DRL && n_mvs > 3) { // NEAR or NEARISH
                                 const int drl_ctx_v3 =
                                     get_drl_context(mvstack, 2);
-                                b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                                  ts->cdf.m.drl_bit[drl_ctx_v3]);
+                                drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                               ts->cdf.m.drl_bit[drl_ctx_v3]);
                             }
                         }
                     } else {
                         b->inter_mode = NEARESTMV;
-                        b->drl_idx = NEAREST_DRL;
                     }
-                    assert(b->drl_idx >= NEAREST_DRL && b->drl_idx <= NEARISH_DRL);
-                    b->mv[0] = mvstack[b->drl_idx].mv.mv[0];
-                    if (b->drl_idx < NEAR_DRL)
+                    assert(drl_idx >= NEAREST_DRL && drl_idx <= NEARISH_DRL);
+                    b->mv[0] = mvstack[drl_idx].mv.mv[0];
+                    if (drl_idx < NEAR_DRL)
                         fix_mv_precision(f->frame_hdr, &b->mv[0]);
                 }
 
                 if (DEBUG_BLOCK_INFO)
                     printf("Post-intermode[%d,drl=%d,mv=y:%d,x:%d,n_mvs=%d]: r=%d\n",
-                           b->inter_mode, b->drl_idx, b->mv[0].y, b->mv[0].x, n_mvs,
+                           b->inter_mode, drl_idx, b->mv[0].y, b->mv[0].x, n_mvs,
                            ts->msac.rng);
             } else {
                 has_subpel_filter = 1;
                 b->inter_mode = NEWMV;
-                b->drl_idx = NEAREST_DRL;
                 if (n_mvs > 1) { // NEARER, NEAR or NEARISH
                     const int drl_ctx_v1 = get_drl_context(mvstack, 0);
-                    b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                      ts->cdf.m.drl_bit[drl_ctx_v1]);
-                    if (b->drl_idx == NEARER_DRL && n_mvs > 2) { // NEAR or NEARISH
+                    drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                   ts->cdf.m.drl_bit[drl_ctx_v1]);
+                    if (drl_idx == NEARER_DRL && n_mvs > 2) { // NEAR or NEARISH
                         const int drl_ctx_v2 = get_drl_context(mvstack, 1);
-                        b->drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
-                                          ts->cdf.m.drl_bit[drl_ctx_v2]);
+                        drl_idx += dav1d_msac_decode_bool_adapt(&ts->msac,
+                                       ts->cdf.m.drl_bit[drl_ctx_v2]);
                     }
                 }
-                assert(b->drl_idx >= NEAREST_DRL && b->drl_idx <= NEARISH_DRL);
+                assert(drl_idx >= NEAREST_DRL && drl_idx <= NEARISH_DRL);
                 if (n_mvs > 1) {
-                    b->mv[0] = mvstack[b->drl_idx].mv.mv[0];
+                    b->mv[0] = mvstack[drl_idx].mv.mv[0];
                 } else {
-                    assert(!b->drl_idx);
+                    assert(!drl_idx);
                     b->mv[0] = mvstack[0].mv.mv[0];
                     fix_mv_precision(f->frame_hdr, &b->mv[0]);
                 }
                 if (DEBUG_BLOCK_INFO)
                     printf("Post-intermode[%d,drl=%d]: r=%d\n",
-                           b->inter_mode, b->drl_idx, ts->msac.rng);
+                           b->inter_mode, drl_idx, ts->msac.rng);
                 const int mv_prec = f->frame_hdr->hp - f->frame_hdr->force_integer_mv;
                 read_mv_residual(ts, &b->mv[0], mv_prec);
                 if (DEBUG_BLOCK_INFO)
@@ -1962,7 +1957,7 @@ static int decode_b(Dav1dTaskContext *const t,
         for (int i = 0, off = bx4; i < 2; i++, off = by4, edge = &t->l) {
 #define set_ctx(rep_macro) \
             rep_macro(edge->seg_pred, off, seg_pred); \
-            rep_macro(edge->skip_mode, off, b->skip_mode); \
+            rep_macro(edge->skip_mode, off, skip_mode); \
             rep_macro(edge->intra, off, 0); \
             rep_macro(edge->skip, off, b->skip); \
             rep_macro(edge->pal_sz, off, 0); \
