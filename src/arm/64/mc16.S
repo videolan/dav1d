@@ -1084,10 +1084,16 @@ function put_16bpc_neon, export=1
         stp             x8,  x9,  [x0, #16]
         subs            w5,  w5,  #1
         ldp             x12, x13, [x2, #48]
-        stp             x10, x11, [x0, #32]
-        stp             x12, x13, [x0, #48]
         add             x2,  x2,  x3
+        stp             x10, x11, [x0, #32]
+        add             x14, x2,  x3, lsl #1
+        stp             x12, x13, [x0, #48]
+        prfm            pldl1keep, [x14]
         add             x0,  x0,  x1
+        // We read {64,128,256} bytes from the source; prefetching fills 64 byte cache lines,
+        // hence prefetching with 64 byte increments. As the source pointer may be unaligned,
+        // also separately prefetch the last pixel (with offset {64,128,256}-2).
+        prfum           pldl1keep, [x14, #62]
         b.gt            32b
         ret
 640:
@@ -1099,11 +1105,16 @@ function put_16bpc_neon, export=1
         ldp             q4,  q5,  [x2, #64]
         stp             q2,  q3,  [x0, #32]
         ldp             q6,  q7,  [x2, #96]
+        add             x2,  x2,  x3
         subs            w5,  w5,  #1
         stp             q4,  q5,  [x0, #64]
+        add             x9,  x2,  x3, lsl #1
         stp             q6,  q7,  [x0, #96]
-        add             x2,  x2,  x3
+        prfm            pldl1keep, [x9]
         add             x0,  x0,  x1
+        prfm            pldl1keep, [x9, #64]
+        // Preload the last pixel too, if the pointer was unaligned.
+        prfum           pldl1keep, [x9, #126]
         b.gt            64b
         ret
 1280:
@@ -1124,10 +1135,17 @@ function put_16bpc_neon, export=1
         ldp             q20, q21, [x2, #192]
         stp             q18, q19, [x0, #160]
         ldp             q22, q23, [x2, #224]
-        stp             q20, q21, [x0, #192]
-        stp             q22, q23, [x0, #224]
         add             x2,  x2,  x3
+        stp             q20, q21, [x0, #192]
+        add             x9,  x2,  x3, lsl #1
+        stp             q22, q23, [x0, #224]
+        prfm            pldl1keep, [x9]
         add             x0,  x0,  x1
+        prfm            pldl1keep, [x9, #64]
+        prfm            pldl1keep, [x9, #128]
+        prfm            pldl1keep, [x9, #192]
+        // Preload the last pixel too, if the pointer was unaligned.
+        prfum           pldl1keep, [x9, #254]
         b.gt            128b
         ret
 endfunc
@@ -1209,9 +1227,13 @@ function prep_16bpc_neon
         ldp             q2,  q3,  [x1, #32]
         add             x1,  x1,  x2
         sshl            v1.8h,   v1.8h,   v31.8h
+        add             x9,  x1,  x2, lsl #1
         sshl            v2.8h,   v2.8h,   v31.8h
+        prfm            pldl1keep, [x9]
         sshl            v3.8h,   v3.8h,   v31.8h
         subs            w4,  w4,  #1
+        // Preload the last pixel too, if the pointer was unaligned.
+        prfum           pldl1keep, [x9, #62]
         sub             v0.8h,   v0.8h,   v30.8h
         sub             v1.8h,   v1.8h,   v30.8h
         sub             v2.8h,   v2.8h,   v30.8h
@@ -1233,9 +1255,14 @@ function prep_16bpc_neon
         ldp             q6,  q7,  [x1, #96]
         add             x1,  x1,  x2
         sshl            v4.8h,   v4.8h,   v31.8h
+        add             x9,  x1,  x2, lsl #1
         sshl            v5.8h,   v5.8h,   v31.8h
+        prfm            pldl1keep, [x9]
         sshl            v6.8h,   v6.8h,   v31.8h
+        prfm            pldl1keep, [x9, #64]
         sshl            v7.8h,   v7.8h,   v31.8h
+        // Preload the last pixel too, if the pointer was unaligned.
+        prfum           pldl1keep, [x9, #126]
         sub             v0.8h,   v0.8h,   v30.8h
         sub             v1.8h,   v1.8h,   v30.8h
         sub             v2.8h,   v2.8h,   v30.8h
@@ -1277,13 +1304,20 @@ function prep_16bpc_neon
         ldp             q22, q23, [x1, #224]
         add             x1,  x1,  x2
         sshl            v20.8h,  v20.8h,  v31.8h
+        add             x9,  x1,  x2, lsl #1
         sshl            v21.8h,  v21.8h,  v31.8h
+        prfm            pldl1keep, [x9]
         sshl            v22.8h,  v22.8h,  v31.8h
+        prfm            pldl1keep, [x9, #64]
         sshl            v23.8h,  v23.8h,  v31.8h
+        prfm            pldl1keep, [x9, #128]
         sub             v0.8h,   v0.8h,   v30.8h
         sub             v1.8h,   v1.8h,   v30.8h
+        prfm            pldl1keep, [x9, #192]
         sub             v2.8h,   v2.8h,   v30.8h
         sub             v3.8h,   v3.8h,   v30.8h
+        // Preload the last pixel too, if the pointer was unaligned.
+        prfum           pldl1keep, [x9, #254]
         stp             q0,  q1,  [x0]
         sub             v4.8h,   v4.8h,   v30.8h
         sub             v5.8h,   v5.8h,   v30.8h
