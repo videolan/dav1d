@@ -1453,6 +1453,89 @@ endjumptable
         smlal2          \d\().4s,  \s6\().8h,  v0.h[6]
         smlal2          \d\().4s,  \s7\().8h,  v0.h[7]
 .endm
+.macro smull_smlal_x2_head t0, t1, sr2, src, strd, d0, d1, d2, d3, r0, r1, r2, s7, s8
+        smull           \d0\().4s, \r0\().4h,  v0.h[\t0]
+        ldr             q(\s7),   [\sr2]
+        smull2          \d1\().4s, \r0\().8h,  v0.h[\t0]
+        add             \sr2,     \sr2,      \strd
+        smull           \d2\().4s, \r1\().4h,  v0.h[\t0]
+        smull2          \d3\().4s, \r1\().8h,  v0.h[\t0]
+        ldr             q(\s8),   [\src]
+        smlal           \d0\().4s, \r1\().4h,  v0.h[\t1]
+        add             \src,     \src,      \strd
+        smlal2          \d1\().4s, \r1\().8h,  v0.h[\t1]
+        smlal           \d2\().4s, \r2\().4h,  v0.h[\t1]
+        smlal2          \d3\().4s, \r2\().8h,  v0.h[\t1]
+.endm
+.macro smull_smlal_x2_load taps, sr2, src, strd, d0, d1, d2, d3, s0, s1, s2, s3, s4, s5, s6, s7, s8
+.ifc \taps, 6tap
+        smull_smlal_x2_head 1, 2, \sr2, \src, \strd, \d0, \d1, \d2, \d3, \s1, \s2, \s3, \s7, \s8
+.else
+        smull_smlal_x2_head 0, 1, \sr2, \src, \strd, \d0, \d1, \d2, \d3, \s0, \s1, \s2, \s7, \s8
+        smlal           \d0\().4s, \s2\().4h,  v0.h[2]
+        smlal2          \d1\().4s, \s2\().8h,  v0.h[2]
+        smlal           \d2\().4s, \s3\().4h,  v0.h[2]
+        smlal2          \d3\().4s, \s3\().8h,  v0.h[2]
+.endif
+        smlal           \d0\().4s, \s3\().4h,  v0.h[3]
+        smlal2          \d1\().4s, \s3\().8h,  v0.h[3]
+        smlal           \d2\().4s, \s4\().4h,  v0.h[3]
+        smlal2          \d3\().4s, \s4\().8h,  v0.h[3]
+        smlal           \d0\().4s, \s4\().4h,  v0.h[4]
+        smlal2          \d1\().4s, \s4\().8h,  v0.h[4]
+        smlal           \d2\().4s, \s5\().4h,  v0.h[4]
+        smlal2          \d3\().4s, \s5\().8h,  v0.h[4]
+        smlal           \d0\().4s, \s5\().4h,  v0.h[5]
+        smlal2          \d1\().4s, \s5\().8h,  v0.h[5]
+        smlal           \d2\().4s, \s6\().4h,  v0.h[5]
+        smlal2          \d3\().4s, \s6\().8h,  v0.h[5]
+        smlal           \d0\().4s, \s6\().4h,  v0.h[6]
+        smlal2          \d1\().4s, \s6\().8h,  v0.h[6]
+        smlal           \d2\().4s, \s7\().4h,  v0.h[6]
+        smlal2          \d3\().4s, \s7\().8h,  v0.h[6]
+.ifc \taps, 8tap
+        smlal           \d0\().4s, \s7\().4h,  v0.h[7]
+        smlal2          \d1\().4s, \s7\().8h,  v0.h[7]
+        smlal           \d2\().4s, \s8\().4h,  v0.h[7]
+        smlal2          \d3\().4s, \s8\().8h,  v0.h[7]
+.endif
+.endm
+.macro filter_8_core sr2, src, strd, t0, t1, t2, mid_taps, ext_off, t_last
+        ldp             q4,  q5,  [\sr2]
+        add             \sr2, \sr2, \strd
+        ldp             q6,  q7,  [\src]
+        smull           v25.4s,  v4.4h,   v0.h[\t0]
+        add             \src, \src, \strd
+        smull2          v26.4s,  v4.8h,   v0.h[\t0]
+        ext             v23.16b, v4.16b,  v5.16b,  #2
+        smull           v27.4s,  v6.4h,   v0.h[\t0]
+        smull2          v28.4s,  v6.8h,   v0.h[\t0]
+        ext             v24.16b, v6.16b,  v7.16b,  #2
+        smlal           v25.4s,  v23.4h,  v0.h[\t1]
+        smlal2          v26.4s,  v23.8h,  v0.h[\t1]
+        ext             v23.16b, v4.16b,  v5.16b,  #4
+        smlal           v27.4s,  v24.4h,  v0.h[\t1]
+        smlal2          v28.4s,  v24.8h,  v0.h[\t1]
+        ext             v24.16b, v6.16b,  v7.16b,  #4
+        smlal           v25.4s,  v23.4h,  v0.h[\t2]
+        smlal2          v26.4s,  v23.8h,  v0.h[\t2]
+        ext             v23.16b, v4.16b,  v5.16b,  #6
+        smlal           v27.4s,  v24.4h,  v0.h[\t2]
+        smlal2          v28.4s,  v24.8h,  v0.h[\t2]
+        ext             v24.16b, v6.16b,  v7.16b,  #6
+.irpc i, \mid_taps
+        smlal           v25.4s,  v23.4h,  v0.h[\i]
+        smlal2          v26.4s,  v23.8h,  v0.h[\i]
+        ext             v23.16b, v4.16b,  v5.16b,  #(2*\i+\ext_off)
+        smlal           v27.4s,  v24.4h,  v0.h[\i]
+        smlal2          v28.4s,  v24.8h,  v0.h[\i]
+        ext             v24.16b, v6.16b,  v7.16b,  #(2*\i+\ext_off)
+.endr
+        smlal           v25.4s,  v23.4h,  v0.h[\t_last]
+        smlal2          v26.4s,  v23.8h,  v0.h[\t_last]
+        smlal           v27.4s,  v24.4h,  v0.h[\t_last]
+        smlal2          v28.4s,  v24.8h,  v0.h[\t_last]
+.endm
 .macro sqrshrun_h shift, r0, r1, r2, r3
         sqrshrun        \r0\().4h, \r0\().4s,  #\shift
 .ifnb \r1
@@ -1726,8 +1809,8 @@ L(\type\()_\taps\()_h):
         sub             \d_strd,  \d_strd,  \w, uxtw #1
 .endif
 81:
-        ld1             {v16.8h, v17.8h},  [\src], #32
-        ld1             {v20.8h, v21.8h},  [\sr2], #32
+        ldp             q16, q17, [\src], #32
+        ldp             q20, q21, [\sr2], #32
         mov             \mx, \w
 
 8:
@@ -1804,8 +1887,8 @@ L(\type\()_\taps\()_h):
 
         mov             v16.16b, v17.16b
         mov             v20.16b, v21.16b
-        ld1             {v17.8h}, [\src], #16
-        ld1             {v21.8h}, [\sr2], #16
+        ldr             q17, [\src], #16
+        ldr             q21, [\sr2], #16
         b               8b
 
 9:
@@ -2043,19 +2126,11 @@ function L(\type\()_\taps\()_v)
 
 88:
         subs            \h,  \h,  #2
-        load_8h         \sr2, \src, \s_strd, v23, v24
-        smull_smlal_\taps   v1, v16, v17, v18, v19, v20, v21, v22, v23
-        smull2_smlal2_\taps v2, v16, v17, v18, v19, v20, v21, v22, v23
-        smull_smlal_\taps   v3, v17, v18, v19, v20, v21, v22, v23, v24
-        smull2_smlal2_\taps v4, v17, v18, v19, v20, v21, v22, v23, v24
+        smull_smlal_x2_load \taps, \sr2, \src, \s_strd, v1, v2, v3, v4, v16, v17, v18, v19, v20, v21, v22, v23, v24
         shift_store_8   \type, \d_strd, v1, v2, v3, v4
         b.le            9f
         subs            \h,  \h,  #2
-        load_8h         \sr2, \src, \s_strd, v25, v26
-        smull_smlal_\taps   v1, v18, v19, v20, v21, v22, v23, v24, v25
-        smull2_smlal2_\taps v2, v18, v19, v20, v21, v22, v23, v24, v25
-        smull_smlal_\taps   v3, v19, v20, v21, v22, v23, v24, v25, v26
-        smull2_smlal2_\taps v4, v19, v20, v21, v22, v23, v24, v25, v26
+        smull_smlal_x2_load \taps, \sr2, \src, \s_strd, v1, v2, v3, v4, v18, v19, v20, v21, v22, v23, v24, v25, v26
         shift_store_8   \type, \d_strd, v1, v2, v3, v4
         b.le            9f
         mov             v16.16b, v20.16b
@@ -2623,7 +2698,8 @@ L(\type\()_\taps\()_filter_4):
         lsl             \d_strd, \d_strd, #1
         lsl             \s_strd, \s_strd, #1
 
-        ld1             {v27.8h, v28.8h},  [\src], \s_strd
+        ldp             q27, q28, [\src]
+        add             \src,    \src, \s_strd
 .ifc \taps, 6tap
         smull           v24.4s,  v27.4h,  v0.h[1]
         smull2          v25.4s,  v27.8h,  v0.h[1]
@@ -2778,34 +2854,10 @@ L(\type\()_\taps\()_filter_4):
         ret             x15
 
 L(\type\()_\taps\()_filter_8):
-        ld1             {v4.8h, v5.8h},  [\sr2], \s_strd
-        ld1             {v6.8h, v7.8h},  [\src], \s_strd
 .ifc \taps, 6tap
-        smull           v25.4s,  v4.4h,   v0.h[1]
-        smull2          v26.4s,  v4.8h,   v0.h[1]
-        smull           v27.4s,  v6.4h,   v0.h[1]
-        smull2          v28.4s,  v6.8h,   v0.h[1]
-.irpc i, 23456
-        ext             v23.16b, v4.16b,  v5.16b,  #(2*\i-2)
-        ext             v24.16b, v6.16b,  v7.16b,  #(2*\i-2)
-        smlal           v25.4s,  v23.4h,  v0.h[\i]
-        smlal2          v26.4s,  v23.8h,  v0.h[\i]
-        smlal           v27.4s,  v24.4h,  v0.h[\i]
-        smlal2          v28.4s,  v24.8h,  v0.h[\i]
-.endr
+        filter_8_core   \sr2, \src, \s_strd, 1, 2, 3, 45,   0, 6
 .else   // 8tap
-        smull           v25.4s,  v4.4h,   v0.h[0]
-        smull2          v26.4s,  v4.8h,   v0.h[0]
-        smull           v27.4s,  v6.4h,   v0.h[0]
-        smull2          v28.4s,  v6.8h,   v0.h[0]
-.irpc i, 1234567
-        ext             v23.16b, v4.16b,  v5.16b,  #(2*\i)
-        ext             v24.16b, v6.16b,  v7.16b,  #(2*\i)
-        smlal           v25.4s,  v23.4h,  v0.h[\i]
-        smlal2          v26.4s,  v23.8h,  v0.h[\i]
-        smlal           v27.4s,  v24.4h,  v0.h[\i]
-        smlal2          v28.4s,  v24.8h,  v0.h[\i]
-.endr
+        filter_8_core   \sr2, \src, \s_strd, 0, 1, 2, 3456, 2, 7
 .endif
         srshl           v25.4s,  v25.4s,  v30.4s // -(6-intermediate_bits)
         srshl           v26.4s,  v26.4s,  v30.4s // -(6-intermediate_bits)
