@@ -1459,11 +1459,13 @@ endjumptable
         smull2          \d1\().4s, \r0\().8h,  v0.h[\t0]
         add             \sr2,     \sr2,      \strd
         smull           \d2\().4s, \r1\().4h,  v0.h[\t0]
+        prfm            pldl1keep, [\sr2, \strd]
         smull2          \d3\().4s, \r1\().8h,  v0.h[\t0]
         ldr             q(\s8),   [\src]
         smlal           \d0\().4s, \r1\().4h,  v0.h[\t1]
         add             \src,     \src,      \strd
         smlal2          \d1\().4s, \r1\().8h,  v0.h[\t1]
+        prfm            pldl1keep, [\src, \strd]
         smlal           \d2\().4s, \r2\().4h,  v0.h[\t1]
         smlal2          \d3\().4s, \r2\().8h,  v0.h[\t1]
 .endm
@@ -1508,21 +1510,28 @@ endjumptable
         add             \src, \src, \strd
         smull2          v26.4s,  v4.8h,   v0.h[\t0]
         ext             v23.16b, v4.16b,  v5.16b,  #2
+        add             x16,     \sr2,     \strd, lsl #1
         smull           v27.4s,  v6.4h,   v0.h[\t0]
         smull2          v28.4s,  v6.8h,   v0.h[\t0]
         ext             v24.16b, v6.16b,  v7.16b,  #2
+        prfm            pldl1keep, [x16]
         smlal           v25.4s,  v23.4h,  v0.h[\t1]
         smlal2          v26.4s,  v23.8h,  v0.h[\t1]
         ext             v23.16b, v4.16b,  v5.16b,  #4
+        // 15x16bpc rows span 30 B; prfum pulls any trailing 64 B cache line.
+        prfum           pldl1keep, [x16, #30]
         smlal           v27.4s,  v24.4h,  v0.h[\t1]
         smlal2          v28.4s,  v24.8h,  v0.h[\t1]
         ext             v24.16b, v6.16b,  v7.16b,  #4
+        add             x17,     \src,     \strd, lsl #1
         smlal           v25.4s,  v23.4h,  v0.h[\t2]
         smlal2          v26.4s,  v23.8h,  v0.h[\t2]
         ext             v23.16b, v4.16b,  v5.16b,  #6
+        prfm            pldl1keep, [x17]
         smlal           v27.4s,  v24.4h,  v0.h[\t2]
         smlal2          v28.4s,  v24.8h,  v0.h[\t2]
         ext             v24.16b, v6.16b,  v7.16b,  #6
+        prfum           pldl1keep, [x17, #30]
 .irpc i, \mid_taps
         smlal           v25.4s,  v23.4h,  v0.h[\i]
         smlal2          v26.4s,  v23.8h,  v0.h[\i]
@@ -1799,6 +1808,7 @@ L(\type\()_\taps\()_h):
 .endif
         add             \ds2,  \dst,  \d_strd
         add             \sr2,  \src,  \s_strd
+        lsl             x11,   \s_strd, #2     // 4 * orig_s_strd (4 rows ahead)
         lsl             \s_strd,  \s_strd,  #1
         sxtl            v0.8h,   v0.8b
 
@@ -1811,6 +1821,11 @@ L(\type\()_\taps\()_h):
 81:
         ldp             q16, q17, [\src], #32
         ldp             q20, q21, [\sr2], #32
+        cmp             \w,  #32
+        b.lt            1f
+        prfm            pldl1keep, [\src, x11]
+        prfm            pldl1keep, [\sr2, x11]
+1:
         mov             \mx, \w
 
 8:
@@ -2698,8 +2713,18 @@ L(\type\()_\taps\()_filter_4):
         lsl             \d_strd, \d_strd, #1
         lsl             \s_strd, \s_strd, #1
 
+        prfm            pldl1keep, [\sr2]
+        add             x16,     \sr2, \s_strd
+        prfum           pldl1keep, [\sr2, #30]
+        prfm            pldl1keep, [x16]
+        prfum           pldl1keep, [x16, #30]
         ldp             q27, q28, [\src]
         add             \src,    \src, \s_strd
+        prfm            pldl1keep, [\src]
+        add             x17,     \src, \s_strd
+        prfum           pldl1keep, [\src, #30]
+        prfm            pldl1keep, [x17]
+        prfum           pldl1keep, [x17, #30]
 .ifc \taps, 6tap
         smull           v24.4s,  v27.4h,  v0.h[1]
         smull2          v25.4s,  v27.8h,  v0.h[1]
@@ -3534,6 +3559,9 @@ filter_bilin_fn prep,  x0, x8, x1, x2, w3, w4, w5, w6, w7, x9, x10
 .endm
 
 function warp_filter_horz_neon
+        add             x13, x2,  x3, lsl #2
+        prfm            pldl1keep, [x13]
+        prfum           pldl1keep, [x13, #30]
         ldp             q16, q17, [x2]
         add             x2,  x2,  x3
         cbz             w7,  L(warp_horz_a0)
@@ -3652,6 +3680,21 @@ function warp_load_horz_filter_16bpc_neon
         ret
 endfunc
 
+function warp_prefetch_4rows_16bpc_neon
+        prfm            pldl1keep, [x2]
+        prfum           pldl1keep, [x2, #30]
+        add             x16, x2,  x3
+        prfm            pldl1keep, [x16]
+        prfum           pldl1keep, [x16, #30]
+        add             x16, x2,  x3, lsl #1
+        prfm            pldl1keep, [x16]
+        prfum           pldl1keep, [x16, #30]
+        add             x16, x16, x3
+        prfm            pldl1keep, [x16]
+        prfum           pldl1keep, [x16, #30]
+        ret
+endfunc
+
 function warp_vert_filter_16bpc_neon
         cbz             w9,  L(warp_vert_g0)
         add             w14, w6,  #512
@@ -3742,6 +3785,7 @@ function warp_affine_8x8\t\()_16bpc_neon, export=1
         sub             x2,  x2,  #6
         movrel          x11, X(mc_warp_filter), 64*8
         mov             x15, x30
+        bl              warp_prefetch_4rows_16bpc_neon
 .ifnb \t
         lsl             x1,  x1,  #1
 .endif
