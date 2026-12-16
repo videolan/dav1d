@@ -9595,7 +9595,7 @@ cglobal emu_edge_16bpc, 10, 13, 1, bw, bh, iw, ih, x, \
     cmp       reg_bottomext, bhq
     cmovns    reg_bottomext, r3
     cmp             topextq, bhq
-    cmovg           topextq, r3
+    cmovns          topextq, r3
  %if ARCH_X86_32
     mov                 r4m, reg_bottomext
     ;
