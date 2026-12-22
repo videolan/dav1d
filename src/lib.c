@@ -314,8 +314,11 @@ static void update_event_flags(Dav1dContext *const c, const Dav1dPicture *const 
 }
 
 static int cache_complete(const Dav1dContext *const c) {
+    // Invisible pictures don't replace the cached picture, and are output
+    // before it unless the operating parameters have changed in between.
     return c->cache.p.data[0] &&
-           (!c->out.p.data[0] || c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT);
+           (!c->out.p.data[0] || c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT ||
+            (!c->out.visible && c->out.p.seq_hdr != c->cache.p.seq_hdr));
 }
 
 static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
@@ -341,7 +344,7 @@ static int output_picture_ready(Dav1dContext *const c, const int drain) {
     if (c->cached_error) return 1;
     if (!c->out.p.data[0])
         return drain && c->cache.p.data[0];
-    if (c->all_layers || cache_complete(c))
+    if (c->all_layers || !c->out.visible || cache_complete(c))
         return 1;
 
     dav1d_thread_picture_unref(&c->cache);
