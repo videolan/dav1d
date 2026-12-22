@@ -297,27 +297,43 @@ static int has_grain(const Dav1dPicture *const pic)
                                         fgdata->chroma_scaling_from_luma);
 }
 
+static void update_event_flags(Dav1dContext *const c, const Dav1dPicture *const p) {
+    if (p->seq_hdr_ref == c->out_seq_hdr_ref) return;
+
+    const Dav1dSequenceHeader *const prev =
+        c->out_seq_hdr_ref ? c->out_seq_hdr_ref->data : NULL;
+    if (!prev || memcmp(p->seq_hdr, prev, offsetof(Dav1dSequenceHeader, operating_parameter_info)))
+        c->event_flags |= DAV1D_EVENT_FLAG_NEW_SEQUENCE;
+    else if (memcmp(p->seq_hdr->operating_parameter_info, prev->operating_parameter_info,
+                    sizeof(prev->operating_parameter_info)))
+        c->event_flags |= DAV1D_EVENT_FLAG_NEW_OP_PARAMS_INFO;
+
+    dav1d_ref_dec(&c->out_seq_hdr_ref);
+    c->out_seq_hdr_ref = p->seq_hdr_ref;
+    dav1d_ref_inc(p->seq_hdr_ref);
+}
+
 static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
 {
-    int res = 0;
-
     Dav1dThreadPicture *const in = (c->all_layers || !c->max_spatial_id)
                                    ? &c->out : &c->cache;
-    c->event_flags |= dav1d_picture_get_event_flags(in);
+    int res = 0;
+
     if (!c->apply_grain || !has_grain(&in->p)) {
         dav1d_picture_move_ref(out, &in->p);
-        dav1d_thread_picture_unref(in);
-        goto end;
+    } else {
+        res = dav1d_apply_grain(c, out, &in->p);
+        if (res < 0)
+            dav1d_data_props_copy(&c->error_props, &in->p.m);
     }
-
-    res = dav1d_apply_grain(c, out, &in->p);
-    if (res < 0)
-        dav1d_data_props_copy(&c->error_props, &in->p.m);
     dav1d_thread_picture_unref(in);
-end:
+
     if (!c->all_layers && c->max_spatial_id && c->out.p.data[0]) {
         dav1d_thread_picture_move_ref(in, &c->out);
     }
+
+    if (!res)
+        update_event_flags(c, out);
     return res;
 }
 
@@ -328,8 +344,6 @@ static int output_picture_ready(Dav1dContext *const c, const int drain) {
             if (c->max_spatial_id == c->cache.p.frame_hdr->spatial_id ||
                 c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT)
                 return 1;
-            c->out.flags |= c->cache.flags & (PICTURE_FLAG_NEW_SEQUENCE |
-                                              PICTURE_FLAG_NEW_OP_PARAMS_INFO);
             dav1d_thread_picture_unref(&c->cache);
             dav1d_thread_picture_move_ref(&c->cache, &c->out);
             return 0;
@@ -540,6 +554,7 @@ void dav1d_flush(Dav1dContext *const c) {
     dav1d_reset_frame(c);
     c->seq_hdr = NULL;
     dav1d_ref_dec(&c->seq_hdr_ref);
+    dav1d_ref_dec(&c->out_seq_hdr_ref);
 
     c->mastering_display = NULL;
     c->content_light = NULL;

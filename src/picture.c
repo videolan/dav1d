@@ -191,13 +191,8 @@ int dav1d_thread_picture_alloc(Dav1dContext *const c, Dav1dFrameContext *const f
                                   bpc, &c->allocator, (void **) &p->progress);
     if (res) return res;
 
-    // Don't clear these flags from c->frame_flags if the frame is not going to be output.
-    // This way they will be added to the next visible frame too.
-    const int flags_mask = ((f->frame_hdr->show_frame || c->output_invisible_frames) &&
-                            c->max_spatial_id == f->frame_hdr->spatial_id)
-                           ? 0 : (PICTURE_FLAG_NEW_SEQUENCE | PICTURE_FLAG_NEW_OP_PARAMS_INFO);
     p->flags = c->frame_flags;
-    c->frame_flags &= flags_mask;
+    c->frame_flags = 0;
 
     p->visible = f->frame_hdr->show_frame;
     p->showable = f->frame_hdr->showable_frame;
@@ -314,17 +309,4 @@ void dav1d_thread_picture_unref(Dav1dThreadPicture *const p) {
     dav1d_picture_unref_internal(&p->p);
 
     p->progress = NULL;
-}
-
-enum Dav1dEventFlags dav1d_picture_get_event_flags(const Dav1dThreadPicture *const p) {
-    if (!p->flags)
-        return 0;
-
-    enum Dav1dEventFlags flags = 0;
-    if (p->flags & PICTURE_FLAG_NEW_SEQUENCE)
-       flags |= DAV1D_EVENT_FLAG_NEW_SEQUENCE;
-    if (p->flags & PICTURE_FLAG_NEW_OP_PARAMS_INFO)
-       flags |= DAV1D_EVENT_FLAG_NEW_OP_PARAMS_INFO;
-
-    return flags;
 }

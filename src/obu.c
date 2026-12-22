@@ -1281,11 +1281,11 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         // the old one, this is a new video sequence and can't use any
         // previous state. Free that state.
 
-        if (!c->seq_hdr) {
-            c->frame_flags |= PICTURE_FLAG_NEW_SEQUENCE;
         // see 7.5, operating_parameter_info is allowed to change in
         // sequence headers of a single sequence
-        } else if (memcmp(seq_hdr, c->seq_hdr, offsetof(Dav1dSequenceHeader, operating_parameter_info))) {
+        if (c->seq_hdr && memcmp(seq_hdr, c->seq_hdr,
+                                 offsetof(Dav1dSequenceHeader, operating_parameter_info)))
+        {
             if (c->frame_hdr) incomplete_frame(c);
             c->mastering_display = NULL;
             c->content_light = NULL;
@@ -1298,12 +1298,6 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                 dav1d_ref_dec(&c->refs[i].refmvs);
                 dav1d_cdf_thread_unref(&c->cdf[i]);
             }
-            c->frame_flags |= PICTURE_FLAG_NEW_SEQUENCE;
-        // If operating_parameter_info changed, signal it
-        } else if (memcmp(seq_hdr->operating_parameter_info, c->seq_hdr->operating_parameter_info,
-                          sizeof(seq_hdr->operating_parameter_info)))
-        {
-            c->frame_flags |= PICTURE_FLAG_NEW_OP_PARAMS_INFO;
         }
         dav1d_ref_dec(&c->seq_hdr_ref);
         c->seq_hdr_ref = ref;

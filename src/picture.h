@@ -44,9 +44,7 @@ enum PlaneType {
 };
 
 enum PictureFlags {
-    PICTURE_FLAG_NEW_SEQUENCE =       1 << 0,
-    PICTURE_FLAG_NEW_OP_PARAMS_INFO = 1 << 1,
-    PICTURE_FLAG_NEW_TEMPORAL_UNIT  = 1 << 2,
+    PICTURE_FLAG_NEW_TEMPORAL_UNIT = 1 << 0,
 };
 
 typedef struct Dav1dThreadPicture {
@@ -113,10 +111,5 @@ void dav1d_picture_copy_props(Dav1dPicture *p,
                               Dav1dMasteringDisplay *mastering_display, Dav1dRef *mastering_display_ref,
                               Dav1dITUTT35 *itut_t35, Dav1dRef *itut_t35_ref, size_t n_itut_t35,
                               const Dav1dDataProps *props);
-
-/**
- * Get event flags from picture flags.
- */
-enum Dav1dEventFlags dav1d_picture_get_event_flags(const Dav1dThreadPicture *p);
 
 #endif /* DAV1D_SRC_PICTURE_H */
