@@ -1193,6 +1193,29 @@ static void incomplete_frame(Dav1dContext *const c) {
     dav1d_reset_frame(c);
 }
 
+static void show_existing_frame(Dav1dContext *const c, Dav1dThreadPicture *const out,
+                                const Dav1dDataProps *const props)
+{
+    dav1d_thread_picture_ref(out, &c->refs[c->frame_hdr->existing_frame_idx].p);
+    out->visible = 1;
+
+    // The operating parameters info may have changed since the frame was decoded.
+    dav1d_ref_dec(&out->p.seq_hdr_ref);
+    out->p.seq_hdr = c->seq_hdr;
+    out->p.seq_hdr_ref = c->seq_hdr_ref;
+    dav1d_ref_inc(c->seq_hdr_ref);
+
+    dav1d_picture_copy_props(&out->p,
+                             c->content_light, c->content_light_ref,
+                             c->mastering_display, c->mastering_display_ref,
+                             c->itut_t35, c->itut_t35_ref, c->n_itut_t35,
+                             props);
+    // Must be removed from the context after being attached to the frame
+    dav1d_ref_dec(&c->itut_t35_ref);
+    c->itut_t35 = NULL;
+    c->n_itut_t35 = 0;
+}
+
 ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
     GetBits gb;
     int res;
@@ -1578,17 +1601,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                 goto error;
             }
             if (c->n_fc == 1) {
-                dav1d_thread_picture_ref(&c->out,
-                                         &c->refs[c->frame_hdr->existing_frame_idx].p);
-                dav1d_picture_copy_props(&c->out.p,
-                                         c->content_light, c->content_light_ref,
-                                         c->mastering_display, c->mastering_display_ref,
-                                         c->itut_t35, c->itut_t35_ref, c->n_itut_t35,
-                                         &in->m);
-                // Must be removed from the context after being attached to the frame
-                dav1d_ref_dec(&c->itut_t35_ref);
-                c->itut_t35 = NULL;
-                c->n_itut_t35 = 0;
+                show_existing_frame(c, &c->out, &in->m);
             } else {
                 pthread_mutex_lock(&c->task_thread.lock);
                 // need to append this to the frame output queue
@@ -1624,19 +1637,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                     }
                     dav1d_thread_picture_unref(out_delayed);
                 }
-                dav1d_thread_picture_ref(out_delayed,
-                                         &c->refs[c->frame_hdr->existing_frame_idx].p);
-                out_delayed->visible = 1;
-                dav1d_picture_copy_props(&out_delayed->p,
-                                         c->content_light, c->content_light_ref,
-                                         c->mastering_display, c->mastering_display_ref,
-                                         c->itut_t35, c->itut_t35_ref, c->n_itut_t35,
-                                         &in->m);
-                // Must be removed from the context after being attached to the frame
-                dav1d_ref_dec(&c->itut_t35_ref);
-                c->itut_t35 = NULL;
-                c->n_itut_t35 = 0;
-
+                show_existing_frame(c, out_delayed, &in->m);
                 pthread_mutex_unlock(&c->task_thread.lock);
             }
             if (c->refs[c->frame_hdr->existing_frame_idx].p.p.frame_hdr->frame_type == DAV1D_FRAME_TYPE_KEY) {
