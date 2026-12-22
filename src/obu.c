@@ -1198,6 +1198,7 @@ static void show_existing_frame(Dav1dContext *const c, Dav1dThreadPicture *const
 {
     dav1d_thread_picture_ref(out, &c->refs[c->frame_hdr->existing_frame_idx].p);
     out->visible = 1;
+    out->highest_layer = c->frame_hdr->spatial_id >= c->max_spatial_id;
 
     // The operating parameters info may have changed since the frame was decoded.
     dav1d_ref_dec(&out->p.seq_hdr_ref);

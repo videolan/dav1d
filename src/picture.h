@@ -54,6 +54,7 @@ typedef struct Dav1dThreadPicture {
     // keyframes that have not yet been made visible using the show-existing-frame
     // mechanism.
     int showable;
+    int highest_layer;
     enum PictureFlags flags;
     // [0] block data (including segmentation map and motion vectors)
     // [1] pixel data

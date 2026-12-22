@@ -313,10 +313,14 @@ static void update_event_flags(Dav1dContext *const c, const Dav1dPicture *const 
     dav1d_ref_inc(p->seq_hdr_ref);
 }
 
+static int cache_complete(const Dav1dContext *const c) {
+    return c->cache.p.data[0] &&
+           (!c->out.p.data[0] || c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT);
+}
+
 static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
 {
-    Dav1dThreadPicture *const in = (c->all_layers || !c->max_spatial_id)
-                                   ? &c->out : &c->cache;
+    Dav1dThreadPicture *const in = cache_complete(c) ? &c->cache : &c->out;
     int res = 0;
 
     if (!c->apply_grain || !has_grain(&in->p)) {
@@ -328,10 +332,6 @@ static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
     }
     dav1d_thread_picture_unref(in);
 
-    if (!c->all_layers && c->max_spatial_id && c->out.p.data[0]) {
-        dav1d_thread_picture_move_ref(in, &c->out);
-    }
-
     if (!res)
         update_event_flags(c, out);
     return res;
@@ -339,23 +339,18 @@ static int output_image(Dav1dContext *const c, Dav1dPicture *const out)
 
 static int output_picture_ready(Dav1dContext *const c, const int drain) {
     if (c->cached_error) return 1;
-    if (!c->all_layers && c->max_spatial_id) {
-        if (c->out.p.data[0] && c->cache.p.data[0]) {
-            if (c->max_spatial_id == c->cache.p.frame_hdr->spatial_id ||
-                c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT)
-                return 1;
-            dav1d_thread_picture_unref(&c->cache);
-            dav1d_thread_picture_move_ref(&c->cache, &c->out);
-            return 0;
-        } else if (c->cache.p.data[0] && drain) {
-            return 1;
-        } else if (c->out.p.data[0]) {
-            dav1d_thread_picture_move_ref(&c->cache, &c->out);
-            return 0;
-        }
-    }
+    if (!c->out.p.data[0])
+        return drain && c->cache.p.data[0];
+    if (c->all_layers || cache_complete(c))
+        return 1;
 
-    return !!c->out.p.data[0];
+    dav1d_thread_picture_unref(&c->cache);
+    if (c->out.highest_layer)
+        return 1;
+
+    // wait for a higher spatial layer of the same temporal unit
+    dav1d_thread_picture_move_ref(&c->cache, &c->out);
+    return 0;
 }
 
 static int drain_picture(Dav1dContext *const c, Dav1dPicture *const out) {
