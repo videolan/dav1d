@@ -1193,6 +1193,18 @@ static void incomplete_frame(Dav1dContext *const c) {
     dav1d_reset_frame(c);
 }
 
+static void update_temporal_unit(Dav1dContext *const c) {
+    const int spatial_id = c->frame_hdr->spatial_id;
+
+    // A temporal unit contains frames in increasing order of spatial_id,
+    // with the shown frame being the last frame of each layer. Use that
+    // to detect new temporal units in the absence of temporal delimiters.
+    if (spatial_id < c->tu_spatial_id)
+        c->temporal_unit++;
+    c->tu_spatial_id = spatial_id + (c->frame_hdr->show_frame ||
+                                     c->frame_hdr->show_existing_frame);
+}
+
 static void show_existing_frame(Dav1dContext *const c, Dav1dThreadPicture *const out,
                                 const Dav1dDataProps *const props)
 {
@@ -1343,6 +1355,8 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
             if (check_trailing_bits(&gb, c->strict_std_compliance) < 0)
                 goto error;
         }
+
+        update_temporal_unit(c);
 
         if (c->frame_size_limit && (int64_t)c->frame_hdr->width[1] *
             c->frame_hdr->height > c->frame_size_limit)
@@ -1570,6 +1584,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
     }
     case DAV1D_OBU_TD:
         c->temporal_unit++;
+        c->tu_spatial_id = 0;
         break;
     case DAV1D_OBU_PADDING:
         // ignore OBUs we don't care about

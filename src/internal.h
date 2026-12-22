@@ -198,6 +198,7 @@ struct Dav1dContext {
     enum Dav1dEventFlags event_flags;
     Dav1dRef *out_seq_hdr_ref; // sequence header of the last returned picture
     unsigned temporal_unit;
+    int tu_spatial_id; // lowest spatial_id that can follow in the temporal unit
     Dav1dDataProps cached_error_props;
     Dav1dDataProps error_props;
     int cached_error;
