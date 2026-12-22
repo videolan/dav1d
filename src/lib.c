@@ -474,7 +474,7 @@ int dav1d_get_picture(Dav1dContext *const c, Dav1dPicture *const out)
         return res;
     }
 
-    if (output_picture_ready(c, c->n_fc == 1))
+    if (output_picture_ready(c, c->n_fc == 1 && drain))
         return output_image(c, out);
 
     if (c->n_fc > 1 && drain)
