@@ -1272,6 +1272,11 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
             goto error;
         }
 
+        if (c->seq_hdr && !memcmp(seq_hdr, c->seq_hdr, sizeof(*seq_hdr))) {
+            dav1d_ref_dec(&ref);
+            break;
+        }
+
         const int op_idx =
             c->operating_point < seq_hdr->num_operating_points ? c->operating_point : 0;
         c->operating_point_idc = seq_hdr->operating_points[op_idx].idc;
