@@ -195,9 +195,9 @@ struct Dav1dContext {
     enum Dav1dInloopFilterType inloop_filters;
     enum Dav1dDecodeFrameType decode_frame_type;
     int drain;
-    enum PictureFlags frame_flags;
     enum Dav1dEventFlags event_flags;
     Dav1dRef *out_seq_hdr_ref; // sequence header of the last returned picture
+    unsigned temporal_unit;
     Dav1dDataProps cached_error_props;
     Dav1dDataProps error_props;
     int cached_error;

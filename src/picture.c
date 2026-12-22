@@ -191,12 +191,10 @@ int dav1d_thread_picture_alloc(Dav1dContext *const c, Dav1dFrameContext *const f
                                   bpc, &c->allocator, (void **) &p->progress);
     if (res) return res;
 
-    p->flags = c->frame_flags;
-    c->frame_flags = 0;
-
     p->visible = f->frame_hdr->show_frame;
     p->showable = f->frame_hdr->showable_frame;
     p->highest_layer = f->frame_hdr->spatial_id >= c->max_spatial_id;
+    p->temporal_unit = c->temporal_unit;
 
     if (p->visible) {
         // Only add HDR10+ and T35 metadata when show frame flag is enabled
@@ -276,7 +274,7 @@ void dav1d_thread_picture_ref(Dav1dThreadPicture *const dst,
     dst->showable = src->showable;
     dst->highest_layer = src->highest_layer;
     dst->progress = src->progress;
-    dst->flags = src->flags;
+    dst->temporal_unit = src->temporal_unit;
 }
 
 void dav1d_thread_picture_move_ref(Dav1dThreadPicture *const dst,
@@ -287,7 +285,7 @@ void dav1d_thread_picture_move_ref(Dav1dThreadPicture *const dst,
     dst->showable = src->showable;
     dst->highest_layer = src->highest_layer;
     dst->progress = src->progress;
-    dst->flags = src->flags;
+    dst->temporal_unit = src->temporal_unit;
     memset(src, 0, sizeof(*src));
 }
 

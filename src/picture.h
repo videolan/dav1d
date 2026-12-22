@@ -43,10 +43,6 @@ enum PlaneType {
     PLANE_TYPE_ALL,
 };
 
-enum PictureFlags {
-    PICTURE_FLAG_NEW_TEMPORAL_UNIT = 1 << 0,
-};
-
 typedef struct Dav1dThreadPicture {
     Dav1dPicture p;
     int visible;
@@ -55,7 +51,7 @@ typedef struct Dav1dThreadPicture {
     // mechanism.
     int showable;
     int highest_layer;
-    enum PictureFlags flags;
+    unsigned temporal_unit;
     // [0] block data (including segmentation map and motion vectors)
     // [1] pixel data
     atomic_uint *progress;

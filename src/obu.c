@@ -1199,6 +1199,7 @@ static void show_existing_frame(Dav1dContext *const c, Dav1dThreadPicture *const
     dav1d_thread_picture_ref(out, &c->refs[c->frame_hdr->existing_frame_idx].p);
     out->visible = 1;
     out->highest_layer = c->frame_hdr->spatial_id >= c->max_spatial_id;
+    out->temporal_unit = c->temporal_unit;
 
     // The operating parameters info may have changed since the frame was decoded.
     dav1d_ref_dec(&out->p.seq_hdr_ref);
@@ -1304,6 +1305,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
                 dav1d_ref_dec(&c->refs[i].refmvs);
                 dav1d_cdf_thread_unref(&c->cdf[i]);
             }
+            c->temporal_unit++;
         }
         dav1d_ref_dec(&c->seq_hdr_ref);
         c->seq_hdr_ref = ref;
@@ -1567,7 +1569,7 @@ ptrdiff_t dav1d_parse_obus(Dav1dContext *const c, Dav1dData *const in) {
         break;
     }
     case DAV1D_OBU_TD:
-        c->frame_flags |= PICTURE_FLAG_NEW_TEMPORAL_UNIT;
+        c->temporal_unit++;
         break;
     case DAV1D_OBU_PADDING:
         // ignore OBUs we don't care about

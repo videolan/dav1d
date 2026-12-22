@@ -317,7 +317,7 @@ static int cache_complete(const Dav1dContext *const c) {
     // Invisible pictures don't replace the cached picture, and are output
     // before it unless the operating parameters have changed in between.
     return c->cache.p.data[0] &&
-           (!c->out.p.data[0] || c->out.flags & PICTURE_FLAG_NEW_TEMPORAL_UNIT ||
+           (!c->out.p.data[0] || c->out.temporal_unit != c->cache.temporal_unit ||
             (!c->out.visible && c->out.p.seq_hdr != c->cache.p.seq_hdr));
 }
 
