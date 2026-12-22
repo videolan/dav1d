@@ -30,8 +30,6 @@
 
 SECTION_RODATA 32
 
-wiener_l_shuf: db  4,  4,  4,  4,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15
-               db  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15
 wiener_shufA:  db  1,  7,  2,  8,  3,  9,  4, 10,  5, 11,  6, 12,  7, 13,  8, 14
 wiener_shufB:  db  2,  3,  3,  4,  4,  5,  5,  6,  6,  7,  7,  8,  8,  9,  9, 10
 wiener_shufC:  db  6,  5,  7,  6,  8,  7,  9,  8, 10,  9, 11, 10, 12, 11, 13, 12
@@ -188,10 +186,9 @@ cglobal wiener_filter7_8bpc, 4, 15, 16, -384*12-16, dst, stride, left, lpf, \
     add          leftq, 4
     jmp .h_main
 .h_extend_left:
-    vbroadcasti128  m5, [lpfq+r10] ; avoid accessing memory located
-    mova            m4, [lpfq+r10] ; before the start of the buffer
-    palignr         m4, m5, 12
-    pshufb          m4, [wiener_l_shuf]
+    mova           xm4, [lpfq+r10]   ; avoid accessing memory located
+    pshufb         xm4, [sgr_l_shuf] ; before the start of the buffer
+    vinserti128     m4, [lpfq+r10+12], 1
     jmp .h_main
 .h_top:
     mov            r10, wq
@@ -256,8 +253,9 @@ ALIGN function_align
     add          leftq, 4
     jmp .hv_main
 .hv_extend_left:
-    movu            m4, [lpfq+r10-4]
-    pshufb          m4, [wiener_l_shuf]
+    mova           xm4, [lpfq+r10]
+    pshufb         xm4, [sgr_l_shuf]
+    vinserti128     m4, [lpfq+r10+12], 1
     jmp .hv_main
 .hv_bottom:
     mov            r10, wq
@@ -423,7 +421,7 @@ cglobal wiener_filter5_8bpc, 4, 13, 16, 384*8+16, dst, stride, left, lpf, \
     add           lpfq, wq
     vpbroadcastd    m9, [pw_m16380]
     vpbroadcastd   m10, [pw_2056]
-    mova           m11, [wiener_l_shuf]
+    mova          xm11, [sgr_l_shuf]
     vpbroadcastd   m14, [fltq+16] ; __ y1
     add           dstq, wq
     vpbroadcastd   m15, [fltq+20] ; y2 y3
@@ -509,10 +507,9 @@ cglobal wiener_filter5_8bpc, 4, 13, 16, 384*8+16, dst, stride, left, lpf, \
     add          leftq, 4
     jmp .h_main
 .h_extend_left:
-    vbroadcasti128  m5, [lpfq+r10] ; avoid accessing memory located
-    mova            m4, [lpfq+r10] ; before the start of the buffer
-    palignr         m4, m5, 12
-    pshufb          m4, m11
+    mova           xm4, [lpfq+r10] ; avoid accessing memory located
+    pshufb         xm4, xm11       ; before the start of the buffer
+    vinserti128     m4, [lpfq+r10+12], 1
     jmp .h_main
 .h_top:
     mov            r10, wq
@@ -570,8 +567,9 @@ ALIGN function_align
     add          leftq, 4
     jmp .hv_main
 .hv_extend_left:
-    movu            m4, [lpfq+r10-4]
-    pshufb          m4, m11
+    mova           xm4, [lpfq+r10]
+    pshufb         xm4, xm11
+    vinserti128     m4, [lpfq+r10+12], 1
     jmp .hv_main
 .hv_bottom:
     mov            r10, wq

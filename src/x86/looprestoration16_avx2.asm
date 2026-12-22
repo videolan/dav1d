@@ -32,8 +32,6 @@ SECTION_RODATA 32
 
 sgr_lshuf3:    db  0,  1,  0,  1,  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11
 sgr_lshuf5:    db  0,  1,  0,  1,  0,  1,  0,  1,  2,  3,  4,  5,  6,  7,  8,  9
-wiener_lshuf5: db  4,  5,  4,  5,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15
-               db  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15
 wiener_lshuf7: db  8,  9,  8,  9,  8,  9,  8,  9,  8,  9, 10, 11, 12, 13, 14, 15
                db  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15
 wiener_shufA:  db  2,  3,  4,  5,  4,  5,  6,  7,  6,  7,  8,  9,  8,  9, 10, 11
@@ -206,11 +204,9 @@ cglobal wiener_filter7_16bpc, 4, 15, 16, -384*12-16, dst, stride, left, lpf, \
     add          leftq, 8
     jmp .h_main
 .h_extend_left:
-    vbroadcasti128  m3, [lpfq+r10] ; avoid accessing memory located
-    mova            m4, [lpfq+r10] ; before the start of the buffer
-    shufpd          m3, m4, 0x05
-    pshufb          m3, [wiener_lshuf7]
-    jmp .h_main2
+    vpermq          m3, [lpfq+r10], q2100 ; avoid accessing memory located
+    pshufb          m3, [wiener_lshuf7]   ; before the start of the buffer
+    jmp .h_main
 .h_top:
     mov            r10, wq
     test         edgeb, 1 ; LR_HAVE_LEFT
@@ -219,7 +215,6 @@ cglobal wiener_filter7_16bpc, 4, 15, 16, -384*12-16, dst, stride, left, lpf, \
     movu            m3, [lpfq+r10-8]
 .h_main:
     mova            m4, [lpfq+r10+0]
-.h_main2:
     movu            m5, [lpfq+r10+8]
     test         edgeb, 2 ; LR_HAVE_RIGHT
     jnz .h_have_right
@@ -267,7 +262,7 @@ ALIGN function_align
     add          leftq, 8
     jmp .hv_main
 .hv_extend_left:
-    movu            m3, [lpfq+r10-8]
+    vpermq          m3, [lpfq+r10], q2100
     pshufb          m3, [wiener_lshuf7]
     jmp .hv_main
 .hv_bottom:
@@ -407,7 +402,7 @@ cglobal wiener_filter5_16bpc, 4, 13, 16, 384*8+16, dst, stride, left, lpf, \
     vpbroadcastd    m0, [base+wiener_hshift+t3*4]
     vpbroadcastd    m9, [base+wiener_round+t3*4]
     vpbroadcastd   m10, [base+wiener_vshift+t3*4]
-    mova           m15, [wiener_lshuf5]
+    mova          xm15, [sgr_lshuf3]
     pmullw         m11, m0
     pmullw         m12, m0
     test         edgeb, 4 ; LR_HAVE_TOP
@@ -501,10 +496,9 @@ cglobal wiener_filter5_16bpc, 4, 13, 16, 384*8+16, dst, stride, left, lpf, \
     add          leftq, 8
     jmp .h_main
 .h_extend_left:
-    vbroadcasti128  m4, [lpfq+r10] ; avoid accessing memory located
-    mova            m3, [lpfq+r10] ; before the start of the buffer
-    palignr         m3, m4, 12
-    pshufb          m3, m15
+    mova           xm3, [lpfq+r10] ; avoid accessing memory located
+    pshufb         xm3, xm15       ; before the start of the buffer
+    vinserti128     m3, [lpfq+r10+12], 1
     jmp .h_main
 .h_top:
     mov            r10, wq
@@ -555,8 +549,9 @@ ALIGN function_align
     add          leftq, 8
     jmp .hv_main
 .hv_extend_left:
-    movu            m3, [lpfq+r10-4]
-    pshufb          m3, m15
+    mova           xm3, [lpfq+r10]
+    pshufb         xm3, xm15
+    vinserti128     m3, [lpfq+r10+12], 1
     jmp .hv_main
 .hv_bottom:
     mov            r10, wq
